@@ -7,7 +7,25 @@ pub enum Direction {
     West,
 }
 
-pub fn draw_vehicle(x: f32, y: f32, color: Color, direction: Direction) {
+pub enum Route {
+    Left,
+    Straight,
+    Right,
+}
+
+impl Route {
+    fn color(self) -> Color {
+        match self {
+            Route::Left => YELLOW,
+            Route::Straight => BLUE,
+            Route::Right => ORANGE,
+        }
+    }
+}
+
+pub fn draw_vehicle(x: f32, y: f32, route: Route, direction: Direction) {
+    let color = route.color();
+
     match direction {
         Direction::North => {
             draw_rectangle(x, y, 20.0, 35.0, color);
