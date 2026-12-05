@@ -9,6 +9,10 @@ use crate::traffic_light::LightState;
 const SPEED: f32 = 150.0;
 const HALF_LENGTH: f32 = 19.0;
 const LANE_OFFSET: f32 = ROAD_WIDTH / 4.0;
+const TURN_CONTROL_DISTANCE: f32 = 70.0;
+
+pub const VEHICLE_LENGTH: f32 = 38.0;
+pub const SAFE_GAP: f32 = 20.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Direction {
@@ -25,6 +29,22 @@ pub enum Route {
     Right,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum MovementState {
+    Approaching,
+    Turning,
+    Exiting,
+}
+
+fn initial_direction(direction: Direction) -> Vec2 {
+    match direction {
+        Direction::North => vec2(0.0, 1.0),
+        Direction::South => vec2(0.0, -1.0),
+        Direction::East => vec2(-1.0, 0.0),
+        Direction::West => vec2(1.0, 0.0),
+    }
+}
+
 #[derive(Debug)]
 pub struct Vehicle {
     pub x: f32,
@@ -32,11 +52,13 @@ pub struct Vehicle {
     pub direction: Direction,
     pub route: Route,
 
-    // Movement state
-    entered_intersection: bool,
-    path: Option<[Vec2; 3]>,
-    path_progress: f32,
-    path_length: f32,
+    pub state: MovementState,
+    
+    pub path: Option<[Vec2; 4]>,
+    pub path_progress: f32,
+    pub path_length: f32,
+
+    pub heading: Vec2,
 }
 
 impl Vehicle {
@@ -47,15 +69,16 @@ impl Vehicle {
             y,
             direction,
             route,
-            entered_intersection: false,
+            state: MovementState::Approaching,
+            // entered_intersection: false,
             path: None,
             path_progress: 0.0,
             path_length: 0.0,
+            heading: initial_direction(direction),
         }
     }
 
-    // Direction in which the vehicle initially travels.
-    fn movement_direction(&self) -> Vec2 {
+    fn initial_direction(&self) -> Vec2 {
         match self.direction {
             Direction::North => vec2(0.0, 1.0),
             Direction::South => vec2(0.0, -1.0),
@@ -64,99 +87,14 @@ impl Vehicle {
         }
     }
 
-    // Position where the vehicle must stop before the intersection.
-    fn stopping_position(&self) -> Vec2 {
-        let (x, y) = stop_line_position(self.direction);
-        let line = vec2(x, y);
-
-        line - self.movement_direction() * HALF_LENGTH
-    }
-
     // Calculate the direction after completing the selected route.
     fn exit_direction(&self) -> Vec2 {
-        let direction = self.movement_direction();
+        let incoming = self.initial_direction();
 
         match self.route {
-            Route::Straight => direction,
-            Route::Left => vec2(direction.y, -direction.x),
-            Route::Right => vec2(-direction.y, direction.x),
-        }
-    }
-
-    // Calculate the point where the vehicle leaves the screen.
-    fn exit_position(&self) -> Vec2 {
-        let center = vec2(screen_width() / 2.0, screen_height() / 2.0);
-
-        let direction = self.exit_direction();
-
-        // Vehicles drive on the right side of their direction of travel.
-        let right = vec2(-direction.y, direction.x);
-
-        let lane_position = center + right * LANE_OFFSET;
-
-        if direction.x > 0.0 {
-            vec2(screen_width() + HALF_LENGTH, lane_position.y)
-        } else if direction.x < 0.0 {
-            vec2(-HALF_LENGTH, lane_position.y)
-        } else if direction.y > 0.0 {
-            vec2(lane_position.x, screen_height() + HALF_LENGTH)
-        } else {
-            vec2(lane_position.x, -HALF_LENGTH)
-        }
-    }
-
-    // Start following the selected route.
-    fn start_route(&mut self) {
-        let start = vec2(self.x, self.y);
-
-        let control = vec2(
-            screen_width() / 2.0,
-            screen_height() / 2.0,
-        );
-
-        let end = self.exit_position();
-
-        let path = [start, control, end];
-
-        // Approximate the length of the Bézier curve.
-        let mut length = 0.0;
-        let mut previous = start;
-
-        for i in 1..=30 {
-            let t = i as f32 / 30.0;
-            let point = Self::bezier_point(path, t);
-
-            length += previous.distance(point);
-            previous = point;
-        }
-
-        self.path = Some(path);
-        self.path_length = length;
-        self.path_progress = 0.0;
-        self.entered_intersection = true;
-    }
-
-    // Calculate a point on a quadratic Bézier curve.
-    fn bezier_point(path: [Vec2; 3], t: f32) -> Vec2 {
-        let [start, control, end] = path;
-
-        let inverse = 1.0 - t;
-
-        start * (inverse * inverse)
-            + control * (2.0 * inverse * t)
-            + end * (t * t)
-    }
-
-    // Move along the selected route.
-    fn follow_route(&mut self, dt: f32) {
-        if let Some(path) = self.path {
-            self.path_progress += (SPEED * dt) / self.path_length;
-            self.path_progress = self.path_progress.min(1.0);
-
-            let position = Self::bezier_point(path, self.path_progress);
-
-            self.x = position.x;
-            self.y = position.y;
+            Route::Straight => incoming,
+            Route::Left => vec2(incoming.y, -incoming.x),
+            Route::Right => vec2(-incoming.y, incoming.x),
         }
     }
 
@@ -171,44 +109,19 @@ impl Vehicle {
         }
     }
 
-    // Main vehicle update.
-    pub fn update(&mut self, dt: f32, light_state: LightState) {
-        if self.entered_intersection {
-            // Once inside, always finish crossing.
-            self.follow_route(dt);
-            return;
-        }
-
-        let current = vec2(self.x, self.y);
-        let target = self.stopping_position();
-
-        let distance = current.distance(target);
-        let movement = SPEED * dt;
-
-        // Red light: approach the stop line, but don't cross it.
-        if light_state == LightState::Red {
-            if distance > 0.1 {
-                let new_position = Self::move_towards(current, target, movement); //current.move_towards(target, movement);
-
-                self.x = new_position.x;
-                self.y = new_position.y;
+    pub fn update(&mut self, dt: f32, light: LightState, leader_s: Option<f32>) {
+        match self.state {
+            MovementState::Approaching => {
+                self.approach(dt, light, leader_s);
             }
 
-            return;
-        }
+            MovementState::Turning => {
+                self.follow_curve(dt);
+            }
 
-        // Green light: approach the stop line.
-        if distance > movement {
-            let new_position = Self::move_towards(current, target, movement); //current.move_towards(target, movement);
-
-            self.x = new_position.x;
-            self.y = new_position.y;
-        } else {
-            // Reached the intersection. Start following the route.
-            self.x = target.x;
-            self.y = target.y;
-
-            self.start_route();
+            MovementState::Exiting => {
+                self.exit(dt);
+            }
         }
     }
 
@@ -217,6 +130,110 @@ impl Vehicle {
             || self.x > screen_width() + HALF_LENGTH
             || self.y < -HALF_LENGTH
             || self.y > screen_height() + HALF_LENGTH
+    }
+
+    // Position of this vehicle along its incoming axis (grows towards the intersection).
+    fn axis_position(&self) -> f32 {
+        vec2(self.x, self.y).dot(self.initial_direction())
+    }
+
+    // Axis position of the closest vehicle ahead in the same lane that is still approaching.
+    pub fn leader_position(&self, others: &[Vehicle]) -> Option<f32> {
+        let mine = self.axis_position();
+
+        others
+            .iter()
+            .filter(|o| o.direction == self.direction && o.state == MovementState::Approaching)
+            .map(|o| o.axis_position())
+            .filter(|&s| s > mine)
+            .fold(None, |best: Option<f32>, s| match best {
+                Some(b) if b <= s => Some(b),
+                _ => Some(s),
+            })
+    }
+
+    fn approach(&mut self, dt: f32, light: LightState, leader_s: Option<f32>) {
+        let incoming = self.initial_direction();
+
+        let (stop_x, stop_y) = stop_line_position(self.direction);
+
+        // Vehicle center position when its front reaches the stop line.
+        let stop_position = vec2(stop_x, stop_y) - incoming * HALF_LENGTH;
+        let stop_s = stop_position.dot(incoming);
+
+        // Furthest point we may drive to: the stop line, or behind the car in front.
+        let mut limit_s = stop_s;
+        if let Some(leader) = leader_s {
+            limit_s = limit_s.min(leader - VEHICLE_LENGTH - SAFE_GAP);
+        }
+
+        let current_s = self.axis_position();
+        let new_s = (current_s + SPEED * dt).min(limit_s).max(current_s);
+        let delta = new_s - current_s;
+
+        self.x += incoming.x * delta;
+        self.y += incoming.y * delta;
+
+        // Not at the stop line yet (still driving, or queued behind another car).
+        if (stop_s - new_s).abs() > 0.01 {
+            return;
+        }
+
+        // We have reached the stop line.
+        self.x = stop_position.x;
+        self.y = stop_position.y;
+
+        // Red light: wait here.
+        if light == LightState::Red {
+            return;
+        }
+
+        // Green light: start the selected route.
+        if self.route == Route::Straight {
+            self.heading = incoming;
+            self.state = MovementState::Exiting;
+        } else {
+            self.start_turn();
+        }
+    }
+
+    fn follow_curve(&mut self, dt: f32) {
+        let Some(path) = self.path else {
+            return;
+        };
+
+        // Advance according to vehicle speed.
+        self.path_progress += SPEED * dt / self.path_length;
+        self.path_progress = self.path_progress.min(1.0);
+
+        let t = self.path_progress;
+
+        // Calculate new position.
+        let position = bezier_point(path, t);
+
+        self.x = position.x;
+        self.y = position.y;
+
+        // Calculate orientation from the curve's tangent.
+        let tangent = bezier_tangent(path, t);
+
+        if tangent.length_squared() > 0.0001 {
+            self.heading = tangent.normalize();
+        }
+
+        // Curve completed.
+        if self.path_progress >= 1.0 {
+            self.heading = self.exit_direction();
+            self.state = MovementState::Exiting;
+            self.path = None;
+        }
+    }
+
+    fn exit(&mut self, dt: f32) {
+        let movement = self.heading * SPEED * dt;
+
+        self.x += movement.x;
+        self.y += movement.y;
     }
 
     pub fn color(&self) -> Color {
@@ -245,68 +262,70 @@ impl Vehicle {
         draw_rectangle(windshield.0, windshield.1, windshield.2, windshield.3, Color::from_rgba(35, 35, 45, 255));
     }
 
-    // pub fn update(&mut self, dt: f32, light_state: LightState) {
-    //     const SPEED: f32 = 150.0;
-    //     const HALF_LENGTH: f32 = 19.0;
+    fn start_turn(&mut self) {
+        let p0 = vec2(self.x, self.y);
 
-    //     let movement = SPEED * dt;
-    //     let (stop_x, stop_y) = stop_line_position(self.direction);
+        let incoming = self.initial_direction();
+        let outgoing = self.exit_direction();
 
-    //     let red = light_state == LightState::Red;
+        let center = vec2(
+            screen_width() / 2.0,
+            screen_height() / 2.0,
+        );
 
-    //     match self.direction {
-    //         // Approaching from the north: move down.
-    //         Direction::North => {
-    //             let stop_y = stop_y - HALF_LENGTH;
+        // Right-hand side of the outgoing lane.
+        let right = vec2(-outgoing.y, outgoing.x);
 
-    //             if red && self.y < stop_y {
-    //                 self.y = (self.y + movement).min(stop_y);
-    //             } else {
-    //                 self.y += movement;
-    //             }
-    //         }
+        // Position beyond the intersection boundary.
+        let p3 = center
+            + outgoing * (ROAD_WIDTH / 2.0 + HALF_LENGTH)
+            + right * LANE_OFFSET;
 
-    //         // Approaching from the south: move up.
-    //         Direction::South => {
-    //             let stop_y = stop_y + HALF_LENGTH;
+        // Control points determine the entry and exit tangents.
+        let p1 = p0 + incoming * TURN_CONTROL_DISTANCE;
+        let p2 = p3 - outgoing * TURN_CONTROL_DISTANCE;
 
-    //             if red && self.y > stop_y {
-    //                 self.y = (self.y - movement).max(stop_y);
-    //             } else {
-    //                 self.y -= movement;
-    //             }
-    //         }
+        let path = [p0, p1, p2, p3];
 
-    //         // Approaching from the east: move left.
-    //         Direction::East => {
-    //             let stop_x = stop_x + HALF_LENGTH;
+        // Approximate curve length.
+        let mut length = 0.0;
+        let mut previous = p0;
 
-    //             if red && self.x > stop_x {
-    //                 self.x = (self.x - movement).max(stop_x);
-    //             } else {
-    //                 self.x -= movement;
-    //             }
-    //         }
+        for i in 1..=50 {
+            let t = i as f32 / 50.0;
+            let current = bezier_point(path, t);
 
-    //         // Approaching from the west: move right.
-    //         Direction::West => {
-    //             let stop_x = stop_x - HALF_LENGTH;
+            length += previous.distance(current);
+            previous = current;
+        }
 
-    //             if red && self.x < stop_x {
-    //                 self.x = (self.x + movement).min(stop_x);
-    //             } else {
-    //                 self.x += movement;
-    //             }
-    //         }
-    //     }
-    // }
+        self.path = Some(path);
+        self.path_length = length.max(0.001);
+        self.path_progress = 0.0;
 
-    // pub fn is_off_screen(&self) -> bool {
-    //     const MARGIN: f32 = 25.0;
+        self.state = MovementState::Turning;
+    }
+}
 
-    //     self.x < -MARGIN
-    //         || self.x > screen_width() + MARGIN
-    //         || self.y < -MARGIN
-    //         || self.y > screen_height() + MARGIN
-    // }
+// -----------------------------------------------
+
+fn bezier_point(path: [Vec2; 4], t: f32) -> Vec2 {
+    let [p0, p1, p2, p3] = path;
+
+    let u = 1.0 - t;
+
+    p0 * u.powi(3)
+        + p1 * (3.0 * u.powi(2) * t)
+        + p2 * (3.0 * u * t.powi(2))
+        + p3 * t.powi(3)
+}
+
+fn bezier_tangent(path: [Vec2; 4], t: f32) -> Vec2 {
+    let [p0, p1, p2, p3] = path;
+
+    let u = 1.0 - t;
+
+    (p1 - p0) * (3.0 * u.powi(2))
+        + (p2 - p1) * (6.0 * u * t)
+        + (p3 - p2) * (3.0 * t.powi(2))
 }

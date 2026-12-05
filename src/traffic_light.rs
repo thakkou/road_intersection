@@ -9,16 +9,33 @@ pub enum LightState {
     Green,
 }
 
-pub fn update_traffic_lights(timer: &mut f64, duration: f64, north_south_green: &mut bool) {
+// Time during which every light is red so the intersection can empty.
+pub const CLEARANCE: f64 = 2.0;
+
+pub fn update_traffic_lights(
+    timer: &mut f64,
+    duration: f64,
+    north_south_green: &mut bool,
+    all_red: &mut bool,
+) {
     *timer += get_frame_time() as f64;
 
-    if *timer >= duration {
+    if !*all_red && *timer >= duration {
+        // Green phase over: everybody stops while the box clears.
+        *all_red = true;
+        *timer = 0.0;
+    } else if *all_red && *timer >= CLEARANCE {
+        *all_red = false;
         *timer = 0.0;
         *north_south_green = !*north_south_green;
     }
 }
 
-pub fn state_for_approach(direction: Direction, north_south_green: bool) -> LightState {
+pub fn state_for_approach(direction: Direction, north_south_green: bool, all_red: bool) -> LightState {
+    if all_red {
+        return LightState::Red;
+    }
+
     let north_south_approach = matches!(direction, Direction::North | Direction::South);
     let green = north_south_green == north_south_approach;
 
@@ -52,7 +69,7 @@ pub fn traffic_light_position(direction: Direction) -> (f32, f32) {
     }
 }
 
-pub fn draw_traffic_lights(north_south_green: bool) {
+pub fn draw_traffic_lights(north_south_green: bool, all_red: bool) {
     let approaches = [
         Direction::North,
         Direction::South,
@@ -62,6 +79,6 @@ pub fn draw_traffic_lights(north_south_green: bool) {
 
     for direction in approaches {
         let (x, y) = traffic_light_position(direction);
-        draw_light(x, y, state_for_approach(direction, north_south_green));
+        draw_light(x, y, state_for_approach(direction, north_south_green, all_red));
     }
 }
