@@ -1,6 +1,7 @@
-use crate::road::traffic_light_position;
 use crate::vehicles::Direction;
 use macroquad::prelude::*;
+
+const LIGHT_OFFSET: f32 = 115.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum LightState {
@@ -29,13 +30,7 @@ pub fn state_for_approach(direction: Direction, north_south_green: bool) -> Ligh
 }
 
 pub fn draw_light(x: f32, y: f32, state: LightState) {
-    draw_rectangle(
-        x - 10.0,
-        y - 10.0,
-        20.0,
-        20.0,
-        Color::from_rgba(25, 25, 25, 255),
-    );
+    draw_rectangle(x - 10.0, y - 10.0, 20.0, 20.0, Color::from_rgba(25, 25, 25, 255));
 
     let color = match state {
         LightState::Red => RED,
@@ -43,6 +38,18 @@ pub fn draw_light(x: f32, y: f32, state: LightState) {
     };
 
     draw_circle(x, y, 6.0, color);
+}
+
+pub fn traffic_light_position(direction: Direction) -> (f32, f32) {
+    let centre_x = screen_width() / 2.0;
+    let centre_y = screen_height() / 2.0;
+
+    match direction {
+        Direction::North => (centre_x - LIGHT_OFFSET, centre_y - LIGHT_OFFSET),
+        Direction::South => (centre_x + LIGHT_OFFSET, centre_y + LIGHT_OFFSET),
+        Direction::West => (centre_x - LIGHT_OFFSET, centre_y + LIGHT_OFFSET),
+        Direction::East => (centre_x + LIGHT_OFFSET, centre_y - LIGHT_OFFSET),
+    }
 }
 
 pub fn draw_traffic_lights(north_south_green: bool) {

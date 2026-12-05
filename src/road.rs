@@ -2,11 +2,10 @@ use crate::vehicles::Direction;
 use macroquad::prelude::*;
 
 pub const ROAD_WIDTH: f32 = 200.0;
-pub const LANE_WIDTH: f32 = ROAD_WIDTH / 2.0;
-pub const LANE_OFFSET: f32 = LANE_WIDTH / 2.0;
-const LIGHT_OFFSET: f32 = ROAD_WIDTH / 2.0 + 15.0;
+const LANE_OFFSET: f32 = ROAD_WIDTH / 4.0;
 
-pub fn lane_position(direction: Direction) -> (f32, f32) {
+// Returns the lane center based on the side the vehicle enters from.
+fn lane_center(direction: Direction) -> (f32, f32) {
     let centre_x = screen_width() / 2.0;
     let centre_y = screen_height() / 2.0;
 
@@ -18,8 +17,9 @@ pub fn lane_position(direction: Direction) -> (f32, f32) {
     }
 }
 
+// Returns the vehicle spawn position at the edge of the screen.
 pub fn spawn_position(direction: Direction) -> (f32, f32) {
-    let (lane_x, lane_y) = lane_position(direction);
+    let (lane_x, lane_y) = lane_center(direction);
 
     match direction {
         Direction::North => (lane_x, 0.0),
@@ -29,11 +29,12 @@ pub fn spawn_position(direction: Direction) -> (f32, f32) {
     }
 }
 
+// Returns the stop-line position before the intersection.
 pub fn stop_line_position(direction: Direction) -> (f32, f32) {
     let centre_x = screen_width() / 2.0;
     let centre_y = screen_height() / 2.0;
     let half_road = ROAD_WIDTH / 2.0;
-    let (lane_x, lane_y) = lane_position(direction);
+    let (lane_x, lane_y) = lane_center(direction);
 
     match direction {
         Direction::North => (lane_x, centre_y - half_road),
@@ -43,6 +44,7 @@ pub fn stop_line_position(direction: Direction) -> (f32, f32) {
     }
 }
 
+// Returns the distance between the spawn point and the stop line.
 pub fn lane_length(direction: Direction) -> f32 {
     let (spawn_x, spawn_y) = spawn_position(direction);
     let (stop_x, stop_y) = stop_line_position(direction);
@@ -50,63 +52,22 @@ pub fn lane_length(direction: Direction) -> f32 {
     (stop_x - spawn_x).abs() + (stop_y - spawn_y).abs()
 }
 
-pub fn traffic_light_position(direction: Direction) -> (f32, f32) {
-    let centre_x = screen_width() / 2.0;
-    let centre_y = screen_height() / 2.0;
 
-    match direction {
-        Direction::North => (centre_x - LIGHT_OFFSET, centre_y - LIGHT_OFFSET),
-        Direction::South => (centre_x + LIGHT_OFFSET, centre_y + LIGHT_OFFSET),
-        Direction::West => (centre_x - LIGHT_OFFSET, centre_y + LIGHT_OFFSET),
-        Direction::East => (centre_x + LIGHT_OFFSET, centre_y - LIGHT_OFFSET),
-    }
-}
-
+//Draw roads (Map)
 pub fn draw_roads() {
     let centre_x = screen_width() / 2.0;
     let centre_y = screen_height() / 2.0;
-
     let half_road = ROAD_WIDTH / 2.0;
 
     // Roads
-    draw_rectangle(
-        centre_x - half_road,
-        0.0,
-        ROAD_WIDTH,
-        screen_height(),
-        GRAY,
-    );
-
-    draw_rectangle(
-        0.0,
-        centre_y - half_road,
-        screen_width(),
-        ROAD_WIDTH,
-        GRAY,
-    );
+    draw_rectangle(centre_x - half_road, 0.0, ROAD_WIDTH, screen_height(), GRAY);
+    draw_rectangle(0.0, centre_y - half_road, screen_width(), ROAD_WIDTH, GRAY);
 
     // Road separation lines
     draw_line(centre_x, 0.0, centre_x, centre_y - half_road, 5.0, BLACK);
-
-    draw_line(
-        centre_x,
-        centre_y + half_road,
-        centre_x,
-        screen_height(),
-        5.0,
-        BLACK,
-    );
-
+    draw_line(centre_x, centre_y + half_road, centre_x, screen_height(), 5.0, BLACK);
     draw_line(0.0, centre_y, centre_x - half_road, centre_y, 5.0, BLACK);
-
-    draw_line(
-        centre_x + half_road,
-        centre_y,
-        screen_width(),
-        centre_y,
-        5.0,
-        BLACK,
-    );
+    draw_line(centre_x + half_road, centre_y, screen_width(), centre_y, 5.0, BLACK);
 
     // Dashed lane markings
     let mut y = 0.0;
@@ -131,38 +92,4 @@ pub fn draw_roads() {
 
         x += 55.0;
     }
-
-    // Stop lines, one for each incoming lane.
-    draw_line(
-        centre_x - half_road,
-        centre_y - half_road,
-        centre_x,
-        centre_y - half_road,
-        4.0,
-        WHITE,
-    );
-    draw_line(
-        centre_x,
-        centre_y + half_road,
-        centre_x + half_road,
-        centre_y + half_road,
-        4.0,
-        WHITE,
-    );
-    draw_line(
-        centre_x + half_road,
-        centre_y - half_road,
-        centre_x + half_road,
-        centre_y,
-        4.0,
-        WHITE,
-    );
-    draw_line(
-        centre_x - half_road,
-        centre_y,
-        centre_x - half_road,
-        centre_y + half_road,
-        4.0,
-        WHITE,
-    );
 }
