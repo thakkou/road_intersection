@@ -1,4 +1,5 @@
 mod road;
+mod traffic_light;
 
 use macroquad::prelude::*;
 use road::*;
