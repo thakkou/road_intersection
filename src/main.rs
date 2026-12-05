@@ -1,41 +1,58 @@
+use macroquad::prelude::*;
 
 mod road;
 mod vehicles;
 mod traffic_light;
+mod spawning;
 
-use macroquad::prelude::*;
+// use road_intersection::*;
 use road::*;
 use traffic_light::*;
-use vehicles::{Direction, Route, Vehicle};
+use spawning::handle_input;
+use vehicles::Vehicle;
 
 #[macroquad::main(conf_wind)]
 async fn main() {
     let mut timer = 0.0;
     let duration = 5.0;
 
-    // Tests d vehicules
     let mut north_south_green = true;
-    let centre_x = screen_width() / 2.0;
-    let centre_y = screen_height() / 2.0;
-    let test_vehicle_offset = ROAD_WIDTH * 3.0 / 8.0;
-    let test_vehicles = [
-        Vehicle::new(centre_x - test_vehicle_offset, centre_y - 150.0, Direction::North, Route::Straight),
-        Vehicle::new(centre_x + test_vehicle_offset, centre_y + 150.0, Direction::South, Route::Left),
-        Vehicle::new(centre_x - 150.0, centre_y + test_vehicle_offset, Direction::West, Route::Right),
-        Vehicle::new(centre_x + 150.0, centre_y - test_vehicle_offset, Direction::East, Route::Straight),
-    ];
+
+    // Vehicles currently in the simulation.
+    let mut vehicles: Vec<Vehicle> = Vec::new();
 
     loop {
+        if !handle_input(&mut vehicles) {
+            break;
+        }
+
+        let dt = get_frame_time();
+
+        update_traffic_lights(
+            &mut timer,
+            duration,
+            &mut north_south_green,
+        );
+
+        // Update all vehicles.
+        for vehicle in &mut vehicles {
+            let light = state_for_approach(
+                vehicle.direction,
+                north_south_green,
+            );
+
+            vehicle.update(dt, light);
+        }
+
+        // Remove vehicles that have left the screen.
+        vehicles.retain(|vehicle| !vehicle.is_off_screen());
+
         clear_background(BLACK);
 
-        update_traffic_lights(&mut timer, duration, &mut north_south_green);
-
         draw_roads();
-
         draw_traffic_lights(north_south_green);
 
-        //Test
-        for vehicle in &test_vehicles {
+        for vehicle in &vehicles {
             vehicle.render();
         }
 
