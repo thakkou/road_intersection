@@ -1,33 +1,61 @@
+use macroquad::prelude::*;
+
+mod config;
+mod priority;
 mod road;
+mod spawning;
 mod traffic_light;
 mod vehicles;
 
-use macroquad::prelude::*;
-use road::*;
-use vehicles::{draw_vehicle, Direction, Route};
+use config::{WINDOW_HEIGHT, WINDOW_WIDTH};
+use road::draw_roads;
+use spawning::{handle_input, Spawner};
+use traffic_light::{draw_traffic_lights, TrafficController};
+use vehicles::Vehicle;
 
 #[macroquad::main(conf_wind)]
 async fn main() {
-    loop {
-        clear_background(BLACK);
-        draw_roads();
-        let centre_x = screen_width() / 2.0;
-        let centre_y = screen_height() / 2.0;
+    let mut spawner = Spawner::new();
+    let mut controller = TrafficController::new();
 
-        draw_vehicle(centre_x + 65.0, centre_y + 175.0, Route::Left, Direction::North);
-        draw_vehicle(centre_x - 85.0, centre_y - 225.0, Route::Straight, Direction::South);
-        draw_vehicle(centre_x - 235.0, centre_y + 65.0, Route::Right, Direction::East);
-        draw_vehicle(centre_x + 165.0, centre_y - 85.0, Route::Left, Direction::West);
+    // Vehicles currently in the simulation.
+    let mut vehicles: Vec<Vehicle> = Vec::new();
+
+    loop {
+        let dt = get_frame_time();
+
+        if !handle_input(&mut spawner, &mut vehicles) {
+            break;
+        }
+
+        spawner.update(dt);
+
+        // Re-evaluates priorities and advances the light phases.
+        controller.update(dt, &vehicles);
+
+        // Work out who is in front of whom before mutating anything.
+        let leaders: Vec<Option<f32>> = vehicles
+            .iter()
+            .map(|v| v.leader_position(&vehicles))
+            .collect();
+
+        for (vehicle, leader) in vehicles.iter_mut().zip(leaders) {
+            let light = controller.light_for(vehicle.direction);
+            vehicle.update(dt, light, leader);
+        }
+
+        vehicles.retain(|v| !v.is_off_screen());
+
+        clear_background(BLACK);
+
+        draw_roads();
+        draw_traffic_lights(&controller);
+
+        for vehicle in &vehicles {
+            vehicle.render();
+        }
 
         next_frame().await;
     }
 }
 
-fn conf_wind() -> Conf {
-    Conf {
-        window_height: 700,
-        window_width: 700,
-        window_resizable: false,
-        ..Default::default()
-    }
-}

@@ -1,0 +1,938 @@
+diff --git a/src/main.rs b/src/main.rs
+index c206eeb..c4eda45 100644
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -1,23 +1,59 @@
++use macroquad::prelude::*;
++
++mod config;
++mod priority;
+ mod road;
++mod spawning;
+ mod traffic_light;
+ mod vehicles;
+ 
+-use macroquad::prelude::*;
+-use road::*;
+-use vehicles::{draw_vehicle, Direction, Route};
++use config::{WINDOW_HEIGHT, WINDOW_WIDTH};
++use road::draw_roads;
++use spawning::{handle_input, Spawner};
++use traffic_light::{draw_traffic_lights, TrafficController};
++use vehicles::Vehicle;
+ 
+ #[macroquad::main(conf_wind)]
+ async fn main() {
++    let mut spawner = Spawner::new();
++    let mut controller = TrafficController::new();
++
++    // Vehicles currently in the simulation.
++    let mut vehicles: Vec<Vehicle> = Vec::new();
++
+     loop {
++        let dt = get_frame_time();
++
++        if !handle_input(&mut spawner, &mut vehicles) {
++            break;
++        }
++
++        spawner.update(dt);
++
++        // Re-evaluates priorities and advances the light phases.
++        controller.update(dt, &vehicles);
++
++        // Work out who is in front of whom before mutating anything.
++        let leaders: Vec<Option<f32>> = vehicles
++            .iter()
++            .map(|v| v.leader_position(&vehicles))
++            .collect();
++
++        for (vehicle, leader) in vehicles.iter_mut().zip(leaders) {
++            let light = controller.light_for(vehicle.direction);
++            vehicle.update(dt, light, leader);
++        }
++
++        vehicles.retain(|v| !v.is_off_screen());
++
+         clear_background(BLACK);
++
+         draw_roads();
+-        let centre_x = screen_width() / 2.0;
+-        let centre_y = screen_height() / 2.0;
++        draw_traffic_lights(&controller);
+ 
+-        draw_vehicle(centre_x + 65.0, centre_y + 175.0, Route::Left, Direction::North);
+-        draw_vehicle(centre_x - 85.0, centre_y - 225.0, Route::Straight, Direction::South);
+-        draw_vehicle(centre_x - 235.0, centre_y + 65.0, Route::Right, Direction::East);
+-        draw_vehicle(centre_x + 165.0, centre_y - 85.0, Route::Left, Direction::West);
++        for vehicle in &vehicles {
++            vehicle.render();
++        }
+ 
+         next_frame().await;
+     }
+@@ -25,8 +61,8 @@ async fn main() {
+ 
+ fn conf_wind() -> Conf {
+     Conf {
+-        window_height: 700,
+-        window_width: 700,
++        window_height: WINDOW_HEIGHT as i32,
++        window_width: WINDOW_WIDTH as i32,
+         window_resizable: false,
+         ..Default::default()
+     }
+diff --git a/src/road.rs b/src/road.rs
+index 7afe9c6..b274a04 100644
+--- a/src/road.rs
++++ b/src/road.rs
+@@ -1,36 +1,93 @@
++use crate::config::{LANE_OFFSET, ROAD_WIDTH};
++use crate::vehicles::Direction;
+ use macroquad::prelude::*;
+-use crate::traffic_light::*;
+-pub fn draw_roads(){
+-
+-        let centre_x = screen_width() / 2.0;
+-        let centre_y = screen_height() / 2.0;
+-
+-        let road_width = 200.0;
+-        let half_road = road_width / 2.0;
+-
+-        draw_rectangle(centre_x - half_road, 0.0, road_width, screen_height(),GRAY);
+-        draw_rectangle( 0.0, centre_y - half_road, screen_width(), road_width, GRAY);
+-
+-        draw_line(centre_x, 0.0,centre_x, centre_y - half_road, 5.0, BLACK, );
+-        draw_line(centre_x, centre_y + half_road,centre_x, screen_height(), 5.0, BLACK,);
+-        draw_line(0.0, centre_y,centre_x - half_road, centre_y,5.0, BLACK);
+-        draw_line(centre_x + half_road, centre_y, screen_width(), centre_y, 5.0, BLACK);
+-
+-        let mut y = 0.0;
+-        while y < screen_height() {
+-            if y + 35.0 < centre_y - half_road || y > centre_y + half_road {
+-                draw_rectangle(centre_x - 50.0, y, 6.0, 35.0, YELLOW);
+-                draw_rectangle(centre_x + 44.0, y, 6.0, 35.0, YELLOW);
+-            }
+-            y += 55.0;
++
++// Returns the lane center based on the side the vehicle enters from.
++fn lane_center(direction: Direction) -> (f32, f32) {
++    let centre_x = screen_width() / 2.0;
++    let centre_y = screen_height() / 2.0;
++
++    match direction {
++        Direction::North => (centre_x - LANE_OFFSET, centre_y),
++        Direction::South => (centre_x + LANE_OFFSET, centre_y),
++        Direction::East => (centre_x, centre_y - LANE_OFFSET),
++        Direction::West => (centre_x, centre_y + LANE_OFFSET),
++    }
++}
++
++// Returns the vehicle spawn position at the edge of the screen.
++pub fn spawn_position(direction: Direction) -> (f32, f32) {
++    let (lane_x, lane_y) = lane_center(direction);
++
++    match direction {
++        Direction::North => (lane_x, 0.0),
++        Direction::South => (lane_x, screen_height()),
++        Direction::East => (screen_width(), lane_y),
++        Direction::West => (0.0, lane_y),
++    }
++}
++
++// Returns the stop-line position before the intersection.
++pub fn stop_line_position(direction: Direction) -> (f32, f32) {
++    let centre_x = screen_width() / 2.0;
++    let centre_y = screen_height() / 2.0;
++    let half_road = ROAD_WIDTH / 2.0;
++    let (lane_x, lane_y) = lane_center(direction);
++
++    match direction {
++        Direction::North => (lane_x, centre_y - half_road),
++        Direction::South => (lane_x, centre_y + half_road),
++        Direction::East => (centre_x + half_road, lane_y),
++        Direction::West => (centre_x - half_road, lane_y),
++    }
++}
++
++// Returns the distance between the spawn point and the stop line.
++pub fn lane_length(direction: Direction) -> f32 {
++    let (spawn_x, spawn_y) = spawn_position(direction);
++    let (stop_x, stop_y) = stop_line_position(direction);
++
++    (stop_x - spawn_x).abs() + (stop_y - spawn_y).abs()
++}
++
++
++//Draw roads (Map)
++pub fn draw_roads() {
++    let centre_x = screen_width() / 2.0;
++    let centre_y = screen_height() / 2.0;
++    let half_road = ROAD_WIDTH / 2.0;
++
++    // Roads
++    draw_rectangle(centre_x - half_road, 0.0, ROAD_WIDTH, screen_height(), GRAY);
++    draw_rectangle(0.0, centre_y - half_road, screen_width(), ROAD_WIDTH, GRAY);
++
++    // Road separation lines
++    draw_line(centre_x, 0.0, centre_x, centre_y - half_road, 5.0, BLACK);
++    draw_line(centre_x, centre_y + half_road, centre_x, screen_height(), 5.0, BLACK);
++    draw_line(0.0, centre_y, centre_x - half_road, centre_y, 5.0, BLACK);
++    draw_line(centre_x + half_road, centre_y, screen_width(), centre_y, 5.0, BLACK);
++
++    // Dashed lane markings
++    let mut y = 0.0;
++
++    while y < screen_height() {
++        if y + 35.0 < centre_y - half_road || y > centre_y + half_road {
++            draw_rectangle(centre_x - 50.0, y, 6.0, 35.0, YELLOW);
++            draw_rectangle(centre_x + 44.0, y, 6.0, 35.0, YELLOW);
+         }
+-        let mut x = 0.0;
+-        while x < screen_width() {
+-            if x + 35.0 < centre_x - half_road || x > centre_x + half_road {
+-                draw_rectangle(x, centre_y - 50.0, 35.0, 6.0, YELLOW);
+-                draw_rectangle(x, centre_y + 44.0, 35.0, 6.0, YELLOW);
+-            }
+-            x += 55.0;
++
++        y += 55.0;
++    }
++
++    // Horizontal yellow lines
++    let mut x = 0.0;
++
++    while x < screen_width() {
++        if x + 35.0 < centre_x - half_road || x > centre_x + half_road {
++            draw_rectangle(x, centre_y - 50.0, 35.0, 6.0, YELLOW);
++            draw_rectangle(x, centre_y + 44.0, 35.0, 6.0, YELLOW);
+         }
+-    draw_traffic_lights(centre_x, centre_y);
+-}
++
++        x += 55.0;
++    }
++}
+\ No newline at end of file
+diff --git a/src/spawning.rs b/src/spawning.rs
+new file mode 100644
+index 0000000..1f0e959
+--- /dev/null
++++ b/src/spawning.rs
+@@ -0,0 +1,121 @@
++use macroquad::prelude::*;
++use macroquad::rand::gen_range;
++
++use crate::config::{MIN_SPAWN_DISTANCE, SPAWN_COOLDOWN};
++use crate::road::spawn_position;
++use crate::vehicles::{Direction, Route, Vehicle};
++
++// Handle keyboard input.
++pub fn handle_input(
++    spawner: &mut Spawner,
++    vehicles: &mut Vec<Vehicle>,
++) -> bool {
++    if is_key_pressed(KeyCode::Escape) {
++        return false;
++    }
++
++    if is_key_pressed(KeyCode::Up) {
++        spawner.spawn(Direction::South, vehicles);
++    }
++
++    if is_key_pressed(KeyCode::Down) {
++        spawner.spawn(Direction::North, vehicles);
++    }
++
++    if is_key_pressed(KeyCode::Right) {
++        spawner.spawn(Direction::West, vehicles);
++    }
++
++    if is_key_pressed(KeyCode::Left) {
++        spawner.spawn(Direction::East, vehicles);
++    }
++
++    if is_key_pressed(KeyCode::R) {
++        let direction = match gen_range(0, 4) {
++            0 => Direction::North,
++            1 => Direction::South,
++            2 => Direction::East,
++            _ => Direction::West,
++        };
++
++        spawner.spawn(direction, vehicles);
++    }
++
++    true
++}
++
++// ------------------------------------------------
++
++pub struct Spawner {
++    cooldowns: [f32; 4],
++}
++
++impl Spawner {
++    pub fn new() -> Self {
++        Self {
++            cooldowns: [0.0; 4],
++        }
++    }
++
++    fn direction_index(direction: Direction) -> usize {
++        match direction {
++            Direction::North => 0,
++            Direction::South => 1,
++            Direction::East => 2,
++            Direction::West => 3,
++        }
++    }
++
++    pub fn update(&mut self, dt: f32) {
++        for cooldown in &mut self.cooldowns {
++            *cooldown = (*cooldown - dt).max(0.0);
++        }
++    }
++
++    fn can_spawn(&self, direction: Direction, vehicles: &[Vehicle]) -> bool {
++        let index = Self::direction_index(direction);
++
++        if self.cooldowns[index] > 0.0 {
++            return false;
++        }
++
++        vehicles.iter().all(|vehicle| {
++            if vehicle.direction != direction {
++                return true;
++            }
++
++            // Distance from the spawn edge.
++            let distance = match direction {
++                Direction::North => vehicle.y,
++                Direction::South => screen_height() - vehicle.y,
++                Direction::East => screen_width() - vehicle.x,
++                Direction::West => vehicle.x,
++            };
++
++            distance >= MIN_SPAWN_DISTANCE
++        })
++    }
++
++    pub fn spawn(
++        &mut self,
++        direction: Direction,
++        vehicles: &mut Vec<Vehicle>,
++    ) {
++        if !self.can_spawn(direction, vehicles) {
++            return;
++        }
++
++        let (x, y) = spawn_position(direction);
++
++        let route = match gen_range(0, 3) {
++            0 => Route::Straight,
++            1 => Route::Left,
++            _ => Route::Right,
++        };
++
++        vehicles.push(Vehicle::new(x, y, direction, route));
++
++        let index = Self::direction_index(direction);
++        self.cooldowns[index] = SPAWN_COOLDOWN;
++    }
++}
+\ No newline at end of file
+diff --git a/src/traffic_light.rs b/src/traffic_light.rs
+index 990e13b..b5ee633 100644
+--- a/src/traffic_light.rs
++++ b/src/traffic_light.rs
+@@ -1,23 +1,186 @@
++use crate::config::{CLEARANCE, GREEN_DECISION_INTERVAL, LIGHT_OFFSET, MAX_GREEN};
++use crate::priority::calc_priority;
++use crate::vehicles::{Direction, Vehicle};
+ use macroquad::prelude::*;
+ 
+-pub fn draw_traffic_lights(centre_x: f32, centre_y: f32) {
+-    draw_signal(centre_x - 95.0, centre_y - 145.0, true);
++#[derive(Clone, Copy, Debug, PartialEq)]
++pub enum LightState {
++    Red,
++    Green,
++}
++
++/// What the controller is currently doing.
++#[derive(Clone, Copy, Debug, PartialEq)]
++enum Phase {
++    /// Exactly one direction is green.
++    Green {
++        direction: Direction,
++        elapsed: f32,
++        since_decision: f32,
++    },
++    /// All lights red while the box empties before `next` turns green.
++    Clearance { next: Direction, elapsed: f32 },
++}
++
++/// Owns the traffic light phases.
++///
++/// Only one direction is green at a time ("one by one"). Every
++/// `GREEN_DECISION_INTERVAL` seconds it calls `calc_priority()` for the
++/// four approaches and gives the green to the most urgent road.
++///
++/// It also re-evaluates immediately (without waiting for the interval)
++/// when the green road has no vehicles left, so a waiting road does not
++/// sit at red for up to `GREEN_DECISION_INTERVAL` extra seconds.
++pub struct TrafficController {
++    phase: Phase,
++}
++
++impl TrafficController {
++    pub fn new() -> Self {
++        Self {
++            phase: Phase::Green {
++                direction: Direction::North,
++                elapsed: 0.0,
++                since_decision: 0.0,
++            },
++        }
++    }
++
++    pub fn update(&mut self, dt: f32, vehicles: &[Vehicle]) {
++        let mut start_clearance: Option<Direction> = None;
++        let mut start_green: Option<Direction> = None;
++
++        match &mut self.phase {
++            Phase::Green {
++                direction,
++                elapsed,
++                since_decision,
++            } => {
++                *elapsed += dt;
++                *since_decision += dt;
++
++                let maxed_out = *elapsed >= MAX_GREEN;
++
++                // The green road has served everyone: don't keep the others
++                // waiting for the next tick, look for priority right away.
++                let emptied = calc_priority(*direction, vehicles) <= 0.0;
++
++                // Re-evaluate every decision interval, once the road has been
++                // green for MAX_GREEN seconds, or as soon as it is empty.
++                if *since_decision >= GREEN_DECISION_INTERVAL || maxed_out || emptied {
++                    *since_decision = 0.0;
++
++                    // If the current road has been green too long or has no
++                    // traffic left, leave it out of the candidates so another
++                    // road gets a turn.
++                    let exclude = if maxed_out || emptied {
++                        Some(*direction)
++                    } else {
++                        None
++                    };
++
++                    if let Some(next) = best_direction(vehicles, exclude) {
++                        if next != *direction {
++                            start_clearance = Some(next);
++                        }
++                    }
++                }
++            }
++
++            Phase::Clearance { next, elapsed } => {
++                *elapsed += dt;
++
++                if *elapsed >= CLEARANCE {
++                    start_green = Some(*next);
++                }
++            }
++        }
++
++        if let Some(next) = start_clearance {
++            self.phase = Phase::Clearance {
++                next,
++                elapsed: 0.0,
++            };
++        }
+ 
+-    draw_signal(centre_x + 75.0, centre_y + 105.0, true);
++        if let Some(direction) = start_green {
++            self.phase = Phase::Green {
++                direction,
++                elapsed: 0.0,
++                since_decision: 0.0,
++            };
++        }
++    }
++
++    pub fn light_for(&self, direction: Direction) -> LightState {
++        match self.phase {
++            Phase::Green { direction: green, .. } if green == direction => LightState::Green,
++            _ => LightState::Red,
++        }
++    }
++}
++
++/// Returns the approach with the highest priority, optionally ignoring one.
++/// Empty approaches (priority 0) are skipped, so `None` means nobody is
++/// waiting on the roads that were considered.
++fn best_direction(vehicles: &[Vehicle], exclude: Option<Direction>) -> Option<Direction> {
++    let mut best: Option<(Direction, f32)> = None;
+ 
+-    draw_signal(centre_x - 145.0, centre_y + 75.0, false);
++    for direction in [
++        Direction::North,
++        Direction::South,
++        Direction::East,
++        Direction::West,
++    ] {
++        if Some(direction) == exclude {
++            continue;
++        }
+ 
+-    draw_signal(centre_x + 105.0, centre_y - 95.0, false);
++        let priority = calc_priority(direction, vehicles);
++
++        best = match best {
++            Some((_, best_priority)) if best_priority >= priority => best,
++            _ => Some((direction, priority)),
++        };
++    }
++
++    best.filter(|(_, priority)| *priority > 0.0)
++        .map(|(direction, _)| direction)
+ }
+ 
+-fn draw_signal(x: f32, y: f32, vertical: bool) {
+-    if vertical {
+-        draw_rectangle(x, y, 20.0, 40.0, BLACK);
+-        draw_circle(x + 10.0, y + 10.0, 6.0, RED);
+-        draw_circle(x + 10.0, y + 30.0, 6.0, GREEN);
+-    } else {
+-        draw_rectangle(x, y, 40.0, 20.0, BLACK);
+-        draw_circle(x + 10.0, y + 10.0, 6.0, RED);
+-        draw_circle(x + 30.0, y + 10.0, 6.0, GREEN);
++pub fn draw_light(x: f32, y: f32, state: LightState) {
++    draw_rectangle(x - 10.0, y - 10.0, 20.0, 20.0, Color::from_rgba(25, 25, 25, 255));
++
++    let color = match state {
++        LightState::Red => RED,
++        LightState::Green => GREEN,
++    };
++
++    draw_circle(x, y, 6.0, color);
++}
++
++pub fn traffic_light_position(direction: Direction) -> (f32, f32) {
++    let centre_x = screen_width() / 2.0;
++    let centre_y = screen_height() / 2.0;
++
++    match direction {
++        Direction::North => (centre_x - LIGHT_OFFSET, centre_y - LIGHT_OFFSET),
++        Direction::South => (centre_x + LIGHT_OFFSET, centre_y + LIGHT_OFFSET),
++        Direction::West => (centre_x - LIGHT_OFFSET, centre_y + LIGHT_OFFSET),
++        Direction::East => (centre_x + LIGHT_OFFSET, centre_y - LIGHT_OFFSET),
++    }
++}
++
++pub fn draw_traffic_lights(controller: &TrafficController) {
++    let approaches = [
++        Direction::North,
++        Direction::South,
++        Direction::West,
++        Direction::East,
++    ];
++
++    for direction in approaches {
++        let (x, y) = traffic_light_position(direction);
++        draw_light(x, y, controller.light_for(direction));
+     }
+ }
+diff --git a/src/vehicles.rs b/src/vehicles.rs
+index fc68003..a10352c 100644
+--- a/src/vehicles.rs
++++ b/src/vehicles.rs
+@@ -1,5 +1,13 @@
+ use macroquad::prelude::*;
+ 
++use crate::config::{
++    HALF_LENGTH, LANE_OFFSET, ROAD_WIDTH, SAFE_GAP, SPEED, TURN_CONTROL_DISTANCE,
++    VEHICLE_LENGTH,
++};
++use crate::road::stop_line_position;
++use crate::traffic_light::LightState;
++
++#[derive(Clone, Copy, Debug, PartialEq)]
+ pub enum Direction {
+     North,
+     South,
+@@ -7,79 +15,321 @@ pub enum Direction {
+     West,
+ }
+ 
++#[derive(Clone, Copy, Debug, PartialEq)]
+ pub enum Route {
+-    Left,
+     Straight,
++    Left,
+     Right,
+ }
+ 
+-impl Route {
+-    fn color(self) -> Color {
+-        match self {
+-            Route::Left => YELLOW,
+-            Route::Straight => BLUE,
+-            Route::Right => ORANGE,
+-        }
++#[derive(Debug, Clone, Copy, PartialEq)]
++pub enum MovementState {
++    Approaching,
++    Turning,
++    Exiting,
++}
++
++fn initial_direction(direction: Direction) -> Vec2 {
++    match direction {
++        Direction::North => vec2(0.0, 1.0),
++        Direction::South => vec2(0.0, -1.0),
++        Direction::East => vec2(-1.0, 0.0),
++        Direction::West => vec2(1.0, 0.0),
+     }
+ }
+ 
+-pub fn draw_vehicle(x: f32, y: f32, route: Route, direction: Direction) {
+-    let color = route.color();
++#[derive(Debug)]
++pub struct Vehicle {
++    pub x: f32,
++    pub y: f32,
++    pub direction: Direction,
++    pub route: Route,
+ 
+-    match direction {
+-        Direction::North => {
+-            draw_rectangle(x, y, 20.0, 35.0, color);
++    pub state: MovementState,
++    
++    pub path: Option<[Vec2; 4]>,
++    pub path_progress: f32,
++    pub path_length: f32,
+ 
+-            // Roues
+-            draw_rectangle(x - 3.0, y + 5.0, 3.0, 9.0, BLACK);
+-            draw_rectangle(x + 20.0, y + 5.0, 3.0, 9.0, BLACK);
+-            draw_rectangle(x - 3.0, y + 23.0, 3.0, 9.0, BLACK);
+-            draw_rectangle(x + 20.0, y + 23.0, 3.0, 9.0, BLACK);
++    pub heading: Vec2,
+ 
+-            // Pare-brise
+-            draw_rectangle(x + 4.0, y + 6.0, 12.0, 8.0, SKYBLUE);
++    // Seconds this vehicle has been standing still (red light or queue).
++    pub wait_time: f32,
++}
+ 
+-            // Vitre arrière
+-            draw_rectangle(x + 4.0, y + 22.0, 12.0, 7.0, SKYBLUE);
++impl Vehicle {
++    pub fn new(x: f32, y: f32, direction: Direction, route: Route) -> Self {
++        // Self { x, y, direction, route }
++        Self {
++            x,
++            y,
++            direction,
++            route,
++            state: MovementState::Approaching,
++            // entered_intersection: false,
++            path: None,
++            path_progress: 0.0,
++            path_length: 0.0,
++            heading: initial_direction(direction),
++            wait_time: 0.0,
+         }
++    }
+ 
+-        Direction::South => {
+-            draw_rectangle(x, y, 20.0, 35.0, color);
++    fn initial_direction(&self) -> Vec2 {
++        match self.direction {
++            Direction::North => vec2(0.0, 1.0),
++            Direction::South => vec2(0.0, -1.0),
++            Direction::East => vec2(-1.0, 0.0),
++            Direction::West => vec2(1.0, 0.0),
++        }
++    }
+ 
+-            draw_rectangle(x - 3.0, y + 5.0, 3.0, 9.0, BLACK);
+-            draw_rectangle(x + 20.0, y + 5.0, 3.0, 9.0, BLACK);
+-            draw_rectangle(x - 3.0, y + 23.0, 3.0, 9.0, BLACK);
+-            draw_rectangle(x + 20.0, y + 23.0, 3.0, 9.0, BLACK);
++    // Calculate the direction after completing the selected route.
++    fn exit_direction(&self) -> Vec2 {
++        let incoming = self.initial_direction();
+ 
+-            // Pare-brise à l'avant
+-            draw_rectangle(x + 4.0, y + 22.0, 12.0, 8.0, SKYBLUE);
++        match self.route {
++            Route::Straight => incoming,
++            Route::Left => vec2(incoming.y, -incoming.x),
++            Route::Right => vec2(-incoming.y, incoming.x),
++        }
++    }
+ 
+-            // Vitre arrière
+-            draw_rectangle(x + 4.0, y + 5.0, 12.0, 7.0, SKYBLUE);
++    fn move_towards(current: Vec2, target: Vec2, max_distance: f32) -> Vec2 {
++        let difference = target - current;
++        let distance = difference.length();
++
++        if distance <= max_distance || distance == 0.0 {
++            target
++        } else {
++            current + difference / distance * max_distance
+         }
++    }
+ 
+-        Direction::East => {
+-            draw_rectangle(x, y, 35.0, 20.0, color);
++    pub fn update(&mut self, dt: f32, light: LightState, leader_s: Option<f32>) {
++        match self.state {
++            MovementState::Approaching => {
++                self.approach(dt, light, leader_s);
++            }
+ 
+-            draw_rectangle(x + 5.0, y - 3.0, 9.0, 3.0, BLACK);
+-            draw_rectangle(x + 23.0, y - 3.0, 9.0, 3.0, BLACK);
+-            draw_rectangle(x + 5.0, y + 20.0, 9.0, 3.0, BLACK);
+-            draw_rectangle(x + 23.0, y + 20.0, 9.0, 3.0, BLACK);
++            MovementState::Turning => {
++                self.follow_curve(dt);
++            }
+ 
+-            draw_rectangle(x + 22.0, y + 4.0, 8.0, 12.0, SKYBLUE);
+-            draw_rectangle(x + 5.0, y + 4.0, 7.0, 12.0, SKYBLUE);
++            MovementState::Exiting => {
++                self.exit(dt);
++            }
+         }
++    }
+ 
+-        Direction::West => {
+-            draw_rectangle(x, y, 35.0, 20.0, color);
++    pub fn is_off_screen(&self) -> bool {
++        self.x < -HALF_LENGTH
++            || self.x > screen_width() + HALF_LENGTH
++            || self.y < -HALF_LENGTH
++            || self.y > screen_height() + HALF_LENGTH
++    }
+ 
+-            draw_rectangle(x + 5.0, y - 3.0, 9.0, 3.0, BLACK);
+-            draw_rectangle(x + 23.0, y - 3.0, 9.0, 3.0, BLACK);
+-            draw_rectangle(x + 5.0, y + 20.0, 9.0, 3.0, BLACK);
+-            draw_rectangle(x + 23.0, y + 20.0, 9.0, 3.0, BLACK);
++    // Position of this vehicle along its incoming axis (grows towards the intersection).
++    fn axis_position(&self) -> f32 {
++        vec2(self.x, self.y).dot(self.initial_direction())
++    }
+ 
+-            draw_rectangle(x + 5.0, y + 4.0, 8.0, 12.0, SKYBLUE);
+-            draw_rectangle(x + 23.0, y + 4.0, 7.0, 12.0, SKYBLUE);
++    // Axis position of the closest vehicle ahead in the same lane that is still approaching.
++    pub fn leader_position(&self, others: &[Vehicle]) -> Option<f32> {
++        let mine = self.axis_position();
++
++        others
++            .iter()
++            .filter(|o| o.direction == self.direction && o.state == MovementState::Approaching)
++            .map(|o| o.axis_position())
++            .filter(|&s| s > mine)
++            .fold(None, |best: Option<f32>, s| match best {
++                Some(b) if b <= s => Some(b),
++                _ => Some(s),
++            })
++    }
++
++    fn approach(&mut self, dt: f32, light: LightState, leader_s: Option<f32>) {
++        let incoming = self.initial_direction();
++
++        let (stop_x, stop_y) = stop_line_position(self.direction);
++
++        // Vehicle center position when its front reaches the stop line.
++        let stop_position = vec2(stop_x, stop_y) - incoming * HALF_LENGTH;
++        let stop_s = stop_position.dot(incoming);
++
++        // Furthest point we may drive to: the stop line, or behind the car in front.
++        let mut limit_s = stop_s;
++        if let Some(leader) = leader_s {
++            limit_s = limit_s.min(leader - VEHICLE_LENGTH - SAFE_GAP);
++        }
++
++        let current_s = self.axis_position();
++        let new_s = (current_s + SPEED * dt).min(limit_s).max(current_s);
++        let delta = new_s - current_s;
++
++        // Track how long the vehicle has been stopped (queue or red light).
++        if delta <= 0.001 {
++            self.wait_time += dt;
++        } else {
++            self.wait_time = 0.0;
++        }
++
++        self.x += incoming.x * delta;
++        self.y += incoming.y * delta;
++
++        // Not at the stop line yet (still driving, or queued behind another car).
++        if (stop_s - new_s).abs() > 0.01 {
++            return;
++        }
++
++        // We have reached the stop line.
++        self.x = stop_position.x;
++        self.y = stop_position.y;
++
++        // Red light: wait here.
++        if light == LightState::Red {
++            return;
++        }
++
++        // Green light: start the selected route.
++        if self.route == Route::Straight {
++            self.heading = incoming;
++            self.state = MovementState::Exiting;
++        } else {
++            self.start_turn();
+         }
+     }
++
++    fn follow_curve(&mut self, dt: f32) {
++        let Some(path) = self.path else {
++            return;
++        };
++
++        // Advance according to vehicle speed.
++        self.path_progress += SPEED * dt / self.path_length;
++        self.path_progress = self.path_progress.min(1.0);
++
++        let t = self.path_progress;
++
++        // Calculate new position.
++        let position = bezier_point(path, t);
++
++        self.x = position.x;
++        self.y = position.y;
++
++        // Calculate orientation from the curve's tangent.
++        let tangent = bezier_tangent(path, t);
++
++        if tangent.length_squared() > 0.0001 {
++            self.heading = tangent.normalize();
++        }
++
++        // Curve completed.
++        if self.path_progress >= 1.0 {
++            self.heading = self.exit_direction();
++            self.state = MovementState::Exiting;
++            self.path = None;
++        }
++    }
++
++    fn exit(&mut self, dt: f32) {
++        let movement = self.heading * SPEED * dt;
++
++        self.x += movement.x;
++        self.y += movement.y;
++    }
++
++    pub fn color(&self) -> Color {
++        match self.route {
++            Route::Straight => Color::from_rgba(40, 150, 255, 255),
++            Route::Left => Color::from_rgba(255, 210, 30, 255),
++            Route::Right => Color::from_rgba(200, 70, 220, 255),
++        }
++    }
++
++    pub fn render(&self) {
++        let color = self.color();
++
++        let (width, height) = match self.direction {
++            Direction::North | Direction::South => (22.0, 38.0),
++            Direction::East | Direction::West => (38.0, 22.0),
++        };
++
++        draw_rectangle(self.x - width / 2.0, self.y - height / 2.0, width, height, color);
++
++        let windshield = match self.direction {
++            Direction::North | Direction::South => (self.x - 7.0, self.y - 5.0, 14.0, 10.0),
++            Direction::East | Direction::West => (self.x - 5.0, self.y - 7.0, 10.0, 14.0),
++        };
++
++        draw_rectangle(windshield.0, windshield.1, windshield.2, windshield.3, Color::from_rgba(35, 35, 45, 255));
++    }
++
++    fn start_turn(&mut self) {
++        let p0 = vec2(self.x, self.y);
++
++        let incoming = self.initial_direction();
++        let outgoing = self.exit_direction();
++
++        let center = vec2(
++            screen_width() / 2.0,
++            screen_height() / 2.0,
++        );
++
++        // Right-hand side of the outgoing lane.
++        let right = vec2(-outgoing.y, outgoing.x);
++
++        // Position beyond the intersection boundary.
++        let p3 = center
++            + outgoing * (ROAD_WIDTH / 2.0 + HALF_LENGTH)
++            + right * LANE_OFFSET;
++
++        // Control points determine the entry and exit tangents.
++        let p1 = p0 + incoming * TURN_CONTROL_DISTANCE;
++        let p2 = p3 - outgoing * TURN_CONTROL_DISTANCE;
++
++        let path = [p0, p1, p2, p3];
++
++        // Approximate curve length.
++        let mut length = 0.0;
++        let mut previous = p0;
++
++        for i in 1..=50 {
++            let t = i as f32 / 50.0;
++            let current = bezier_point(path, t);
++
++            length += previous.distance(current);
++            previous = current;
++        }
++
++        self.path = Some(path);
++        self.path_length = length.max(0.001);
++        self.path_progress = 0.0;
++
++        self.state = MovementState::Turning;
++    }
++}
++
++// -----------------------------------------------
++
++fn bezier_point(path: [Vec2; 4], t: f32) -> Vec2 {
++    let [p0, p1, p2, p3] = path;
++
++    let u = 1.0 - t;
++
++    p0 * u.powi(3)
++        + p1 * (3.0 * u.powi(2) * t)
++        + p2 * (3.0 * u * t.powi(2))
++        + p3 * t.powi(3)
+ }
++
++fn bezier_tangent(path: [Vec2; 4], t: f32) -> Vec2 {
++    let [p0, p1, p2, p3] = path;
++
++    let u = 1.0 - t;
++
++    (p1 - p0) * (3.0 * u.powi(2))
++        + (p2 - p1) * (6.0 * u * t)
++        + (p3 - p2) * (3.0 * t.powi(2))
++}
+\ No newline at end of file
