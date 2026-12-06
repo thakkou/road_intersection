@@ -68,67 +68,6 @@ src/
 └── traffic_light.rs # Traffic-light phases and green-direction selection
 ```
 
-## Team Responsibilities
-
-| Member | Responsibility | Primary files |
-| --- | --- | --- |
-| Taha | Events and spawning | `src/spawning.rs` |
-| Oumayma | Display and Macroquad | `src/main.rs`, `src/road.rs`, `src/vehicles.rs`, `src/traffic_light.rs` |
-| Logic member | Simulation rules | `src/vehicles.rs`, `src/priority.rs`, `src/traffic_light.rs` |
-
-`src/config.rs` is shared by the whole team. Tunable values should be changed in one place instead of duplicated into module constants.
-
-### Taha
-
-Taha owns keyboard events and vehicle creation:
-
-- Arrow-key direction selection
-- Random-direction and random-route spawning
-- Spawn cooldowns
-- Minimum spawn spacing
-- Escape-key shutdown
-
-### Oumayma
-
-Oumayma owns drawing and Macroquad usage:
-
-- Window configuration
-- Frame-loop drawing calls
-- Road and lane rendering
-- Traffic-light rendering
-- Vehicle and windshield rendering
-
-### Logic member
-
-The logic member owns simulation behavior:
-
-- Approaching, turning, and exiting states
-- Straight and Bezier-turn movement
-- Stop-line and red-light behavior
-- Leader and safe-gap calculations
-- Priority scoring
-- Green-light selection and intersection clearance
-
-## Shared Configuration
-
-[src/config.rs](src/config.rs) contains:
-
-- Window size
-- Road and lane geometry
-- Vehicle speed and dimensions
-- Safe spacing
-- Spawn cooldown and minimum distance
-- Traffic-light timings
-- Priority weights
-
-Before changing shared values:
-
-1. Notify the team.
-2. Change the value in `src/config.rs` only.
-3. Run `cargo fmt`.
-4. Run `cargo test`.
-5. Launch the application and test the affected behavior.
-
 ## Traffic-Light Behavior
 
 Exactly one approach has a green light at a time. The controller:
