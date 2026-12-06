@@ -38,6 +38,20 @@ mod tests {
     }
 
     #[test]
+    fn dynamic_congestion_priority_counts_capacity() {
+        let vehicles = vec![
+            Vehicle::new(0.0, 100.0, Direction::South, Route::Straight),
+            Vehicle::new(0.0, 140.0, Direction::South, Route::Left),
+            Vehicle::new(0.0, 180.0, Direction::South, Route::Right),
+        ];
+
+        assert_eq!(
+            calc_priority(Direction::South, &vehicles),
+            3.0 * PRIORITY_QUEUE_WEIGHT
+        );
+    }
+
+    #[test]
     fn priority_includes_wait_time() {
         let mut vehicle = Vehicle::new(0.0, 100.0, Direction::East, Route::Left);
         vehicle.wait_time = 4.0;

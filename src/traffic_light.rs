@@ -155,6 +155,7 @@ fn best_direction(vehicles: &[Vehicle], exclude: Option<Direction>) -> Option<Di
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::vehicles::Route;
 
     #[test]
     fn only_selected_direction_is_green() {
@@ -169,6 +170,27 @@ mod tests {
         assert_eq!(controller.light_for(Direction::West), LightState::Red);
         assert_eq!(controller.light_for(Direction::North), LightState::Red);
         assert_eq!(controller.light_for(Direction::South), LightState::Red);
+    }
+
+    #[test]
+    fn busiest_direction_is_selected() {
+        let mut vehicles = Vec::new();
+
+        for y in [100.0, 140.0, 180.0] {
+            vehicles.push(Vehicle::new(0.0, y, Direction::South, Route::Straight));
+        }
+
+        vehicles.push(Vehicle::new(0.0, 100.0, Direction::East, Route::Right));
+
+        assert_eq!(
+            best_direction(&vehicles, Some(Direction::North)),
+            Some(Direction::South)
+        );
+    }
+
+    #[test]
+    fn empty_approaches_are_not_selected() {
+        assert_eq!(best_direction(&[], None), None);
     }
 
     #[test]

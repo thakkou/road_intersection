@@ -95,3 +95,13 @@ cargo run
 | Arrow Left | Spawn vehicle heading East |
 | R | Spawn random vehicle |
 | Escape | Quit |
+
+## Vehicle Route Colors
+
+| Route | Color |
+| --- | --- |
+| Straight | Blue |
+| Left | Yellow |
+| Right | Purple |
+
+The route is assigned randomly when a vehicle is spawned. The vehicle keeps the same route and color until it leaves the screen.
