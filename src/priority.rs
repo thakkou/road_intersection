@@ -2,7 +2,6 @@
 use crate::config::{PRIORITY_QUEUE_WEIGHT, PRIORITY_WAIT_WEIGHT};
 use crate::vehicles::{Direction, MovementState, Vehicle};
 
-
 pub fn calc_priority(direction: Direction, vehicles: &[Vehicle]) -> f32 {
     let mut queued = 0.0;
     let mut longest_wait = 0.0f32;

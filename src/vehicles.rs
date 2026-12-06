@@ -262,32 +262,34 @@ impl Vehicle {
     }
 
     pub fn render(&self) {
-        let color = self.color();
+        let width = 38.0;
+        let height = 22.0;
+        let angle = self.heading.y.atan2(self.heading.x);
 
-        let (width, height) = match self.direction {
-            Direction::North | Direction::South => (22.0, 38.0),
-            Direction::East | Direction::West => (38.0, 22.0),
-        };
-
-        draw_rectangle(
-            self.x - width / 2.0,
-            self.y - height / 2.0,
+        draw_rectangle_ex(
+            self.x,
+            self.y,
             width,
             height,
-            color,
+            DrawRectangleParams {
+                offset: vec2(0.5, 0.5),
+                rotation: angle,
+                color: self.color(),
+            },
         );
 
-        let windshield = match self.direction {
-            Direction::North | Direction::South => (self.x - 7.0, self.y - 5.0, 14.0, 10.0),
-            Direction::East | Direction::West => (self.x - 5.0, self.y - 7.0, 10.0, 14.0),
-        };
+        let windshield_center = vec2(self.x, self.y) + self.heading * 7.0;
 
-        draw_rectangle(
-            windshield.0,
-            windshield.1,
-            windshield.2,
-            windshield.3,
-            Color::from_rgba(35, 35, 45, 255),
+        draw_rectangle_ex(
+            windshield_center.x,
+            windshield_center.y,
+            14.0,
+            10.0,
+            DrawRectangleParams {
+                offset: vec2(0.5, 0.5),
+                rotation: angle,
+                color: Color::from_rgba(35, 35, 45, 255),
+            },
         );
     }
 
