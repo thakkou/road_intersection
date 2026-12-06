@@ -90,7 +90,10 @@ impl TrafficController {
             Phase::Clearance { next, elapsed } => {
                 *elapsed += dt;
 
-                if *elapsed >= CLEARANCE {
+                let intersection_is_empty =
+                    !vehicles.iter().any(|vehicle| vehicle.is_in_intersection());
+
+                if *elapsed >= CLEARANCE && intersection_is_empty {
                     start_green = Some(*next);
                 }
             }

@@ -135,6 +135,18 @@ impl Vehicle {
             || self.y > screen_height() + HALF_LENGTH
     }
 
+    pub fn is_in_intersection(&self) -> bool {
+        if self.state == MovementState::Turning {
+            return true;
+        }
+
+        let center_x = screen_width() / 2.0;
+        let center_y = screen_height() / 2.0;
+        let boundary = ROAD_WIDTH / 2.0 + HALF_LENGTH;
+
+        (self.x - center_x).abs() < boundary && (self.y - center_y).abs() < boundary
+    }
+
     // Position of this vehicle along its incoming axis (grows towards the intersection).
     fn axis_position(&self) -> f32 {
         vec2(self.x, self.y).dot(self.initial_direction())
