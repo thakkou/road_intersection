@@ -1,3 +1,5 @@
+// Shared integration: connects the event, display, and logic modules.
+// Gameplay coordination stays here; avoid placing role-specific implementations here.
 use macroquad::prelude::*;
 
 mod config;

@@ -1,4 +1,5 @@
-// Central place for every tunable value in the simulation.
+// Shared by the whole team: central place for every tunable value.
+// All three members may update this file, and changes should be reviewed together.
 // Change numbers here instead of hunting through the other modules.
 
 // ---------------------------------------------------------------

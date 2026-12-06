@@ -1,19 +1,15 @@
+// Logic: vehicle state and movement.
+// Oumayma owns the rendering and Macroquad drawing code in this module.
 use macroquad::prelude::*;
 
 // use crate::road::stop_line_position;
 // use crate::traffic_light::LightState;
 
-use crate::config::ROAD_WIDTH;
+use crate::config::{
+    HALF_LENGTH, LANE_OFFSET, ROAD_WIDTH, SAFE_GAP, SPEED, TURN_CONTROL_DISTANCE, VEHICLE_LENGTH,
+};
 use crate::road::stop_line_position;
 use crate::traffic_light::LightState;
-
-const SPEED: f32 = 150.0;
-const HALF_LENGTH: f32 = 19.0;
-const LANE_OFFSET: f32 = ROAD_WIDTH / 4.0;
-const TURN_CONTROL_DISTANCE: f32 = 70.0;
-
-pub const VEHICLE_LENGTH: f32 = 38.0;
-pub const SAFE_GAP: f32 = 20.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Direction {

@@ -1,3 +1,5 @@
+// Logic - traffic phases and priority controller.
+// Oumayma owns the draw_light and traffic-light drawing functions.
 use crate::config::{CLEARANCE, GREEN_DECISION_INTERVAL, LIGHT_OFFSET, MAX_GREEN};
 use crate::priority::calc_priority;
 use crate::vehicles::{Direction, Vehicle};
