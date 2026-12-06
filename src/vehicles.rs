@@ -163,6 +163,16 @@ impl Vehicle {
             })
     }
 
+    pub fn next_axis_position(current_s: f32, stop_s: f32, leader_s: Option<f32>, dt: f32) -> f32 {
+        let mut limit_s = stop_s;
+
+        if let Some(leader) = leader_s {
+            limit_s = limit_s.min(leader - VEHICLE_LENGTH - SAFE_GAP);
+        }
+
+        (current_s + SPEED * dt).min(limit_s).max(current_s)
+    }
+
     fn approach(&mut self, dt: f32, light: LightState, leader_s: Option<f32>) {
         let incoming = self.initial_direction();
 
@@ -173,13 +183,8 @@ impl Vehicle {
         let stop_s = stop_position.dot(incoming);
 
         // Furthest point we may drive to: the stop line, or behind the car in front.
-        let mut limit_s = stop_s;
-        if let Some(leader) = leader_s {
-            limit_s = limit_s.min(leader - VEHICLE_LENGTH - SAFE_GAP);
-        }
-
         let current_s = self.axis_position();
-        let new_s = (current_s + SPEED * dt).min(limit_s).max(current_s);
+        let new_s = Self::next_axis_position(current_s, stop_s, leader_s, dt);
         let delta = new_s - current_s;
 
         self.x += incoming.x * delta;
@@ -341,6 +346,25 @@ fn bezier_point(path: [Vec2; 4], t: f32) -> Vec2 {
     let u = 1.0 - t;
 
     p0 * u.powi(3) + p1 * (3.0 * u.powi(2) * t) + p2 * (3.0 * u * t.powi(2)) + p3 * t.powi(3)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn vehicle_stops_before_safe_gap() {
+        let next = Vehicle::next_axis_position(200.0, 300.0, Some(290.0), 1.0);
+
+        assert_eq!(next, 290.0 - VEHICLE_LENGTH - SAFE_GAP);
+    }
+
+    #[test]
+    fn vehicle_moves_without_leader_up_to_stop_line() {
+        let next = Vehicle::next_axis_position(250.0, 300.0, None, 0.2);
+
+        assert_eq!(next, 280.0);
+    }
 }
 
 fn bezier_tangent(path: [Vec2; 4], t: f32) -> Vec2 {

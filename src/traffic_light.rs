@@ -152,6 +152,45 @@ fn best_direction(vehicles: &[Vehicle], exclude: Option<Direction>) -> Option<Di
         .map(|(direction, _)| direction)
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_selected_direction_is_green() {
+        let mut controller = TrafficController::new();
+        controller.phase = Phase::Green {
+            direction: Direction::East,
+            elapsed: 0.0,
+            since_decision: 0.0,
+        };
+
+        assert_eq!(controller.light_for(Direction::East), LightState::Green);
+        assert_eq!(controller.light_for(Direction::West), LightState::Red);
+        assert_eq!(controller.light_for(Direction::North), LightState::Red);
+        assert_eq!(controller.light_for(Direction::South), LightState::Red);
+    }
+
+    #[test]
+    fn clearance_keeps_all_directions_red() {
+        let controller = TrafficController {
+            phase: Phase::Clearance {
+                next: Direction::West,
+                elapsed: 0.0,
+            },
+        };
+
+        for direction in [
+            Direction::North,
+            Direction::South,
+            Direction::East,
+            Direction::West,
+        ] {
+            assert_eq!(controller.light_for(direction), LightState::Red);
+        }
+    }
+}
+
 pub fn draw_light(x: f32, y: f32, state: LightState) {
     draw_rectangle(
         x - 10.0,

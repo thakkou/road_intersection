@@ -18,3 +18,32 @@ pub fn calc_priority(direction: Direction, vehicles: &[Vehicle]) -> f32 {
 
     queued * PRIORITY_QUEUE_WEIGHT + longest_wait * PRIORITY_WAIT_WEIGHT
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::vehicles::Route;
+
+    #[test]
+    fn priority_increases_with_queue_size() {
+        let vehicles = vec![
+            Vehicle::new(0.0, 100.0, Direction::North, Route::Straight),
+            Vehicle::new(0.0, 150.0, Direction::North, Route::Right),
+        ];
+
+        let priority = calc_priority(Direction::North, &vehicles);
+
+        assert_eq!(priority, 2.0 * PRIORITY_QUEUE_WEIGHT);
+        assert_eq!(calc_priority(Direction::South, &vehicles), 0.0);
+    }
+
+    #[test]
+    fn priority_includes_wait_time() {
+        let mut vehicle = Vehicle::new(0.0, 100.0, Direction::East, Route::Left);
+        vehicle.wait_time = 4.0;
+
+        let priority = calc_priority(Direction::East, &[vehicle]);
+
+        assert_eq!(priority, PRIORITY_QUEUE_WEIGHT + 4.0 * PRIORITY_WAIT_WEIGHT);
+    }
+}
