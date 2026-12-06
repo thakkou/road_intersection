@@ -3,7 +3,8 @@ use macroquad::prelude::*;
 // use crate::road::stop_line_position;
 // use crate::traffic_light::LightState;
 
-use crate::road::{stop_line_position, ROAD_WIDTH};
+use crate::config::ROAD_WIDTH;
+use crate::road::stop_line_position;
 use crate::traffic_light::LightState;
 
 const SPEED: f32 = 150.0;
@@ -53,7 +54,8 @@ pub struct Vehicle {
     pub route: Route,
 
     pub state: MovementState,
-    
+    pub wait_time: f32,
+
     pub path: Option<[Vec2; 4]>,
     pub path_progress: f32,
     pub path_length: f32,
@@ -70,6 +72,7 @@ impl Vehicle {
             direction,
             route,
             state: MovementState::Approaching,
+            wait_time: 0.0,
             // entered_intersection: false,
             path: None,
             path_progress: 0.0,
@@ -174,6 +177,12 @@ impl Vehicle {
         self.x += incoming.x * delta;
         self.y += incoming.y * delta;
 
+        if delta.abs() <= 0.01 {
+            self.wait_time += dt;
+        } else {
+            self.wait_time = 0.0;
+        }
+
         // Not at the stop line yet (still driving, or queued behind another car).
         if (stop_s - new_s).abs() > 0.01 {
             return;
@@ -252,14 +261,26 @@ impl Vehicle {
             Direction::East | Direction::West => (38.0, 22.0),
         };
 
-        draw_rectangle(self.x - width / 2.0, self.y - height / 2.0, width, height, color);
+        draw_rectangle(
+            self.x - width / 2.0,
+            self.y - height / 2.0,
+            width,
+            height,
+            color,
+        );
 
         let windshield = match self.direction {
             Direction::North | Direction::South => (self.x - 7.0, self.y - 5.0, 14.0, 10.0),
             Direction::East | Direction::West => (self.x - 5.0, self.y - 7.0, 10.0, 14.0),
         };
 
-        draw_rectangle(windshield.0, windshield.1, windshield.2, windshield.3, Color::from_rgba(35, 35, 45, 255));
+        draw_rectangle(
+            windshield.0,
+            windshield.1,
+            windshield.2,
+            windshield.3,
+            Color::from_rgba(35, 35, 45, 255),
+        );
     }
 
     fn start_turn(&mut self) {
@@ -268,18 +289,13 @@ impl Vehicle {
         let incoming = self.initial_direction();
         let outgoing = self.exit_direction();
 
-        let center = vec2(
-            screen_width() / 2.0,
-            screen_height() / 2.0,
-        );
+        let center = vec2(screen_width() / 2.0, screen_height() / 2.0);
 
         // Right-hand side of the outgoing lane.
         let right = vec2(-outgoing.y, outgoing.x);
 
         // Position beyond the intersection boundary.
-        let p3 = center
-            + outgoing * (ROAD_WIDTH / 2.0 + HALF_LENGTH)
-            + right * LANE_OFFSET;
+        let p3 = center + outgoing * (ROAD_WIDTH / 2.0 + HALF_LENGTH) + right * LANE_OFFSET;
 
         // Control points determine the entry and exit tangents.
         let p1 = p0 + incoming * TURN_CONTROL_DISTANCE;
@@ -314,10 +330,7 @@ fn bezier_point(path: [Vec2; 4], t: f32) -> Vec2 {
 
     let u = 1.0 - t;
 
-    p0 * u.powi(3)
-        + p1 * (3.0 * u.powi(2) * t)
-        + p2 * (3.0 * u * t.powi(2))
-        + p3 * t.powi(3)
+    p0 * u.powi(3) + p1 * (3.0 * u.powi(2) * t) + p2 * (3.0 * u * t.powi(2)) + p3 * t.powi(3)
 }
 
 fn bezier_tangent(path: [Vec2; 4], t: f32) -> Vec2 {
@@ -325,7 +338,5 @@ fn bezier_tangent(path: [Vec2; 4], t: f32) -> Vec2 {
 
     let u = 1.0 - t;
 
-    (p1 - p0) * (3.0 * u.powi(2))
-        + (p2 - p1) * (6.0 * u * t)
-        + (p3 - p2) * (3.0 * t.powi(2))
+    (p1 - p0) * (3.0 * u.powi(2)) + (p2 - p1) * (6.0 * u * t) + (p3 - p2) * (3.0 * t.powi(2))
 }

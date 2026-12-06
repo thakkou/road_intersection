@@ -4,8 +4,8 @@
 // ---------------------------------------------------------------
 // Window
 // ---------------------------------------------------------------
-pub const WINDOW_WIDTH: f32 = 700.0;
-pub const WINDOW_HEIGHT: f32 = 700.0;
+pub const WINDOW_WIDTH: i32 = 700;
+pub const WINDOW_HEIGHT: i32 = 700;
 
 // ---------------------------------------------------------------
 // Road geometry
@@ -50,4 +50,3 @@ pub const PRIORITY_QUEUE_WEIGHT: f32 = 1.0;
 
 /// Weight of the longest waiting time (in seconds) in the priority score.
 pub const PRIORITY_WAIT_WEIGHT: f32 = 0.5;
-

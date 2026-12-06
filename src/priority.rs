@@ -9,7 +9,6 @@ use crate::vehicles::{Direction, MovementState, Vehicle};
 ///
 /// The traffic light controller compares the four scores and gives
 /// the green to the road with the highest one.
- 4*0.5 + 5
 pub fn calc_priority(direction: Direction, vehicles: &[Vehicle]) -> f32 {
     let mut queued = 0.0;
     let mut longest_wait = 0.0f32;

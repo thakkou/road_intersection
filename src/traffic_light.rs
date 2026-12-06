@@ -97,10 +97,7 @@ impl TrafficController {
         }
 
         if let Some(next) = start_clearance {
-            self.phase = Phase::Clearance {
-                next,
-                elapsed: 0.0,
-            };
+            self.phase = Phase::Clearance { next, elapsed: 0.0 };
         }
 
         if let Some(direction) = start_green {
@@ -114,7 +111,9 @@ impl TrafficController {
 
     pub fn light_for(&self, direction: Direction) -> LightState {
         match self.phase {
-            Phase::Green { direction: green, .. } if green == direction => LightState::Green,
+            Phase::Green {
+                direction: green, ..
+            } if green == direction => LightState::Green,
             _ => LightState::Red,
         }
     }
@@ -149,7 +148,13 @@ fn best_direction(vehicles: &[Vehicle], exclude: Option<Direction>) -> Option<Di
 }
 
 pub fn draw_light(x: f32, y: f32, state: LightState) {
-    draw_rectangle(x - 10.0, y - 10.0, 20.0, 20.0, Color::from_rgba(25, 25, 25, 255));
+    draw_rectangle(
+        x - 10.0,
+        y - 10.0,
+        20.0,
+        20.0,
+        Color::from_rgba(25, 25, 25, 255),
+    );
 
     let color = match state {
         LightState::Red => RED,

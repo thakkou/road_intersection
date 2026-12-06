@@ -50,7 +50,6 @@ pub fn lane_length(direction: Direction) -> f32 {
     (stop_x - spawn_x).abs() + (stop_y - spawn_y).abs()
 }
 
-
 //Draw roads (Map)
 pub fn draw_roads() {
     let centre_x = screen_width() / 2.0;
@@ -63,9 +62,23 @@ pub fn draw_roads() {
 
     // Road separation lines
     draw_line(centre_x, 0.0, centre_x, centre_y - half_road, 5.0, BLACK);
-    draw_line(centre_x, centre_y + half_road, centre_x, screen_height(), 5.0, BLACK);
+    draw_line(
+        centre_x,
+        centre_y + half_road,
+        centre_x,
+        screen_height(),
+        5.0,
+        BLACK,
+    );
     draw_line(0.0, centre_y, centre_x - half_road, centre_y, 5.0, BLACK);
-    draw_line(centre_x + half_road, centre_y, screen_width(), centre_y, 5.0, BLACK);
+    draw_line(
+        centre_x + half_road,
+        centre_y,
+        screen_width(),
+        centre_y,
+        5.0,
+        BLACK,
+    );
 
     // Dashed lane markings
     let mut y = 0.0;

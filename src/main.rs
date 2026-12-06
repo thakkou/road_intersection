@@ -9,8 +9,8 @@ mod vehicles;
 
 use config::{WINDOW_HEIGHT, WINDOW_WIDTH};
 use road::draw_roads;
-use spawning::{handle_input, Spawner};
-use traffic_light::{draw_traffic_lights, TrafficController};
+use spawning::{Spawner, handle_input};
+use traffic_light::{TrafficController, draw_traffic_lights};
 use vehicles::Vehicle;
 
 #[macroquad::main(conf_wind)]
@@ -59,3 +59,11 @@ async fn main() {
     }
 }
 
+fn conf_wind() -> Conf {
+    Conf {
+        window_height: WINDOW_HEIGHT as i32,
+        window_width: WINDOW_WIDTH as i32,
+        window_resizable: false,
+        ..Default::default()
+    }
+}

@@ -6,10 +6,7 @@ use crate::road::spawn_position;
 use crate::vehicles::{Direction, Route, Vehicle};
 
 // Handle keyboard input.
-pub fn handle_input(
-    spawner: &mut Spawner,
-    vehicles: &mut Vec<Vehicle>,
-) -> bool {
+pub fn handle_input(spawner: &mut Spawner, vehicles: &mut Vec<Vehicle>) -> bool {
     if is_key_pressed(KeyCode::Escape) {
         return false;
     }
@@ -96,11 +93,7 @@ impl Spawner {
         })
     }
 
-    pub fn spawn(
-        &mut self,
-        direction: Direction,
-        vehicles: &mut Vec<Vehicle>,
-    ) {
+    pub fn spawn(&mut self, direction: Direction, vehicles: &mut Vec<Vehicle>) {
         if !self.can_spawn(direction, vehicles) {
             return;
         }
