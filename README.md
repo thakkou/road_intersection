@@ -1,102 +1,32 @@
 # Road Intersection Simulator
 
-A Rust and Macroquad traffic-intersection simulation. Vehicles spawn from four directions, wait at traffic lights, and travel straight or turn through the intersection.
+A Rust traffic-intersection simulation built with [Macroquad](https://macroquad.rs/). Vehicles are spawned from four directions, follow a random route, obey traffic lights, maintain safe spacing, and turn through the intersection.
 
-## Team Responsibilities
+## Features
 
-| Member | Area | Main files |
-| --- | --- | --- |
-| Taha | Events and spawning | `src/spawning.rs` |
-| Oumayma | Display and Macroquad library usage | `src/main.rs`, `src/road.rs`, `src/traffic_light.rs`, vehicle rendering in `src/vehicles.rs` |
-| Team member 3 | Traffic and vehicle logic | `src/vehicles.rs`, `src/priority.rs`, `src/traffic_light.rs` |
-
-## Shared File
-
-`src/config.rs` is shared by every member. It contains window, road, vehicle, spawning, traffic-light, and priority settings.
-
-Before changing `config.rs`:
-
-1. Tell the team which value will change.
-2. Update the value in one place only.
-3. Compile and test before pushing.
-4. Avoid keeping duplicate constants in other source files.
-
-## File Separation
-
-### Taha: Events
-
-`src/spawning.rs` owns:
-
-- Keyboard input.
-- Spawn key handling.
-- Spawn cooldowns.
-- Spawn-position safety checks.
-- Creating new vehicles.
-
-Taha should not implement road drawing or traffic-light state logic.
-
-### Oumayma: Display and Macroquad
-
-Oumayma owns the visual and library-facing code:
-
-- Window configuration in `src/main.rs`.
-- The render loop and clearing/drawing calls in `src/main.rs`.
-- Road drawing in `src/road.rs`.
-- Traffic-light drawing in `src/traffic_light.rs`.
-- Vehicle drawing in `src/vehicles.rs`.
-- Macroquad functions and types used to render the application.
-
-Oumayma should not change traffic priority calculations or vehicle movement rules unless coordinating with the logic member.
-
-### Logic member: Simulation Rules
-
-The logic member owns:
-
-- Vehicle states and movement in `src/vehicles.rs`.
-- Route and turning decisions in `src/vehicles.rs`.
-- Priority calculation in `src/priority.rs`.
-- Traffic-light phase transitions and green-road selection in `src/traffic_light.rs`.
-- Collision and spacing rules.
-
-## Shared Integration
-
-`src/main.rs` is the integration entry point. It initializes the simulator and calls each team module during the frame loop.
-
-Do not move most implementation details into `main.rs`. It should coordinate:
-
-- Event handling.
-- Spawner updates.
-- Traffic-controller updates.
-- Vehicle updates.
-- Rendering.
-
-## Development Rules
-
-- Keep every tunable value in `src/config.rs`.
-- One responsibility per file where possible.
-- Do not duplicate logic between modules.
-- Create or update tests for behavior changes when possible.
-- Pull before starting work to reduce merge conflicts.
-- Before pushing: run `cargo fmt` and `cargo check`.
-
-## Running the Project
-
-```bash
-cargo run
-```
+- One-direction green-light traffic control
+- Priority based on queued vehicles and waiting time
+- Maximum green-light duration and clearance time
+- Red-light stopping and safe leader-following distance
+- Straight, left, and right vehicle routes
+- Vehicle rotation during turning and exiting
+- Keyboard spawning and Escape-key exit
+- Shared configuration values in `config.rs`
 
 ## Controls
 
 | Key | Action |
 | --- | --- |
-| Arrow Up | Spawn vehicle heading South |
-| Arrow Down | Spawn vehicle heading North |
-| Arrow Right | Spawn vehicle heading West |
-| Arrow Left | Spawn vehicle heading East |
-| R | Spawn random vehicle |
-| Escape | Quit |
+| Arrow Up | Spawn a vehicle heading South |
+| Arrow Down | Spawn a vehicle heading North |
+| Arrow Right | Spawn a vehicle heading West |
+| Arrow Left | Spawn a vehicle heading East |
+| R | Spawn a vehicle in a random direction |
+| Escape | Close the simulation |
 
-## Vehicle Route Colors
+Vehicle spawning includes a cooldown and checks the distance of existing vehicles near the spawn edge.
+
+## Vehicle Colors
 
 | Route | Color |
 | --- | --- |
@@ -104,4 +34,116 @@ cargo run
 | Left | Yellow |
 | Right | Purple |
 
-The route is assigned randomly when a vehicle is spawned. The vehicle keeps the same route and color until it leaves the screen.
+The route and color are assigned randomly when the vehicle is created. The vehicle follows that route until it leaves the screen.
+
+## Requirements
+
+- Rust with Cargo
+- A Linux desktop environment supported by Macroquad
+
+## Run
+
+```bash
+cargo run
+```
+
+## Test
+
+```bash
+cargo test
+```
+
+The unit tests cover dynamic priority, waiting time, safe-gap movement, busiest-direction selection, empty approaches, and traffic-light exclusivity.
+
+## Project Structure
+
+```text
+src/
+├── main.rs          # Application entry point and frame-loop integration
+├── config.rs        # Shared tunable values
+├── spawning.rs      # Keyboard events, spawn cooldowns, and vehicle creation
+├── road.rs          # Road geometry and road rendering
+├── vehicles.rs      # Vehicle states, movement, turning, and rendering
+├── priority.rs      # Approach queue and waiting-time priority calculation
+└── traffic_light.rs # Traffic-light phases and green-direction selection
+```
+
+## Team Responsibilities
+
+| Member | Responsibility | Primary files |
+| --- | --- | --- |
+| Taha | Events and spawning | `src/spawning.rs` |
+| Oumayma | Display and Macroquad | `src/main.rs`, `src/road.rs`, `src/vehicles.rs`, `src/traffic_light.rs` |
+| Logic member | Simulation rules | `src/vehicles.rs`, `src/priority.rs`, `src/traffic_light.rs` |
+
+`src/config.rs` is shared by the whole team. Tunable values should be changed in one place instead of duplicated into module constants.
+
+### Taha
+
+Taha owns keyboard events and vehicle creation:
+
+- Arrow-key direction selection
+- Random-direction and random-route spawning
+- Spawn cooldowns
+- Minimum spawn spacing
+- Escape-key shutdown
+
+### Oumayma
+
+Oumayma owns drawing and Macroquad usage:
+
+- Window configuration
+- Frame-loop drawing calls
+- Road and lane rendering
+- Traffic-light rendering
+- Vehicle and windshield rendering
+
+### Logic member
+
+The logic member owns simulation behavior:
+
+- Approaching, turning, and exiting states
+- Straight and Bezier-turn movement
+- Stop-line and red-light behavior
+- Leader and safe-gap calculations
+- Priority scoring
+- Green-light selection and intersection clearance
+
+## Shared Configuration
+
+[src/config.rs](src/config.rs) contains:
+
+- Window size
+- Road and lane geometry
+- Vehicle speed and dimensions
+- Safe spacing
+- Spawn cooldown and minimum distance
+- Traffic-light timings
+- Priority weights
+
+Before changing shared values:
+
+1. Notify the team.
+2. Change the value in `src/config.rs` only.
+3. Run `cargo fmt`.
+4. Run `cargo test`.
+5. Launch the application and test the affected behavior.
+
+## Traffic-Light Behavior
+
+Exactly one approach has a green light at a time. The controller:
+
+1. Calculates the priority of each approach.
+2. Keeps the current green while it remains useful.
+3. Changes the green direction after the decision interval or maximum-green limit.
+4. Starts a red-light clearance period before the next direction becomes green.
+5. Waits for the intersection to empty before ending clearance.
+
+## Development
+
+```bash
+cargo fmt
+cargo test
+cargo check
+cargo run
+```
