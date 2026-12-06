@@ -1,5 +1,7 @@
 // Oumayma - Display: road geometry and road drawing.
-use crate::config::{LANE_OFFSET, ROAD_WIDTH};
+use crate::config::{
+    LANE_OFFSET, ROAD_WIDTH, SAFE_GAP, VEHICLE_LENGTH, WINDOW_HEIGHT, WINDOW_WIDTH,
+};
 use crate::vehicles::Direction;
 use macroquad::prelude::*;
 
@@ -45,10 +47,14 @@ pub fn stop_line_position(direction: Direction) -> (f32, f32) {
 
 // Returns the distance between the spawn point and the stop line.
 pub fn lane_length(direction: Direction) -> f32 {
-    let (spawn_x, spawn_y) = spawn_position(direction);
-    let (stop_x, stop_y) = stop_line_position(direction);
+    match direction {
+        Direction::North | Direction::South => (WINDOW_HEIGHT as f32 - ROAD_WIDTH) / 2.0,
+        Direction::East | Direction::West => (WINDOW_WIDTH as f32 - ROAD_WIDTH) / 2.0,
+    }
+}
 
-    (stop_x - spawn_x).abs() + (stop_y - spawn_y).abs()
+pub fn lane_capacity(direction: Direction) -> usize {
+    (lane_length(direction) / (VEHICLE_LENGTH + SAFE_GAP)).floor() as usize
 }
 
 //Draw roads (Map)

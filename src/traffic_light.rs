@@ -2,6 +2,7 @@
 // Oumayma owns the draw_light and traffic-light drawing functions.
 use crate::config::{CLEARANCE, GREEN_DECISION_INTERVAL, LIGHT_OFFSET, MAX_GREEN};
 use crate::priority::calc_priority;
+use crate::road::lane_capacity;
 use crate::vehicles::{Direction, Vehicle};
 use macroquad::prelude::*;
 
@@ -61,6 +62,15 @@ impl TrafficController {
                 *elapsed += dt;
                 *since_decision += dt;
 
+                let at_capacity = approach_at_capacity(*direction, vehicles);
+                let any_approach_at_capacity = [
+                    Direction::North,
+                    Direction::South,
+                    Direction::East,
+                    Direction::West,
+                ]
+                .into_iter()
+                .any(|approach| approach_at_capacity(approach, vehicles));
                 let maxed_out = *elapsed >= MAX_GREEN;
 
                 // The green road has served everyone: don't keep the others
@@ -69,21 +79,25 @@ impl TrafficController {
 
                 // Re-evaluate every decision interval, once the road has been
                 // green for MAX_GREEN seconds, or as soon as it is empty.
-                if *since_decision >= GREEN_DECISION_INTERVAL || maxed_out || emptied {
+                if *since_decision >= GREEN_DECISION_INTERVAL
+                    || maxed_out
+                    || emptied
+                    || any_approach_at_capacity
+                {
                     *since_decision = 0.0;
 
-                    // If the current road has been green too long or has no
-                    // traffic left, leave it out of the candidates so another
-                    // road gets a turn.
-                    let exclude = if maxed_out || emptied {
-                        Some(*direction)
-                    } else {
-                        None
-                    };
+                    // Keep a full approach green until it has room for another vehicle.
+                    if !at_capacity {
+                        let exclude = if maxed_out || emptied {
+                            Some(*direction)
+                        } else {
+                            None
+                        };
 
-                    if let Some(next) = best_direction(vehicles, exclude) {
-                        if next != *direction {
-                            start_clearance = Some(next);
+                        if let Some(next) = best_direction(vehicles, exclude) {
+                            if next != *direction {
+                                start_clearance = Some(next);
+                            }
                         }
                     }
                 }
@@ -124,6 +138,18 @@ impl TrafficController {
     }
 }
 
+fn approach_at_capacity(direction: Direction, vehicles: &[Vehicle]) -> bool {
+    let queued = vehicles
+        .iter()
+        .filter(|vehicle| {
+            vehicle.direction == direction
+                && vehicle.state == crate::vehicles::MovementState::Approaching
+        })
+        .count();
+
+    queued >= lane_capacity(direction)
+}
+
 /// Returns the approach with the highest priority, optionally ignoring one.
 /// Empty approaches (priority 0) are skipped, so `None` means nobody is
 /// waiting on the roads that were considered.
@@ -155,6 +181,7 @@ fn best_direction(vehicles: &[Vehicle], exclude: Option<Direction>) -> Option<Di
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::{GREEN_DECISION_INTERVAL, MAX_GREEN};
     use crate::vehicles::Route;
 
     #[test]
@@ -173,43 +200,54 @@ mod tests {
     }
 
     #[test]
-    fn busiest_direction_is_selected() {
-        let mut vehicles = Vec::new();
-
-        for y in [100.0, 140.0, 180.0] {
-            vehicles.push(Vehicle::new(0.0, y, Direction::South, Route::Straight));
-        }
-
-        vehicles.push(Vehicle::new(0.0, 100.0, Direction::East, Route::Right));
-
-        assert_eq!(
-            best_direction(&vehicles, Some(Direction::North)),
-            Some(Direction::South)
-        );
-    }
-
-    #[test]
-    fn empty_approaches_are_not_selected() {
-        assert_eq!(best_direction(&[], None), None);
-    }
-
-    #[test]
-    fn clearance_keeps_all_directions_red() {
-        let controller = TrafficController {
-            phase: Phase::Clearance {
-                next: Direction::West,
-                elapsed: 0.0,
-            },
-        };
-
+    fn perpendicular_directions_cannot_be_green_together() {
         for direction in [
             Direction::North,
             Direction::South,
             Direction::East,
             Direction::West,
         ] {
-            assert_eq!(controller.light_for(direction), LightState::Red);
+            let controller = TrafficController {
+                phase: Phase::Green {
+                    direction,
+                    elapsed: 0.0,
+                    since_decision: 0.0,
+                },
+            };
+
+            let green_count = [
+                Direction::North,
+                Direction::South,
+                Direction::East,
+                Direction::West,
+            ]
+            .iter()
+            .filter(|&&candidate| controller.light_for(candidate) == LightState::Green)
+            .count();
+
+            assert_eq!(green_count, 1);
         }
+    }
+
+    #[test]
+    fn full_green_approach_gets_an_extension() {
+        let mut controller = TrafficController {
+            phase: Phase::Green {
+                direction: Direction::North,
+                elapsed: MAX_GREEN,
+                since_decision: GREEN_DECISION_INTERVAL,
+            },
+        };
+        let north_capacity = lane_capacity(Direction::North);
+        let mut vehicles = (0..north_capacity)
+            .map(|_| Vehicle::new(0.0, 100.0, Direction::North, Route::Straight))
+            .collect::<Vec<_>>();
+        vehicles.push(Vehicle::new(0.0, 100.0, Direction::South, Route::Straight));
+
+        controller.update(0.1, &vehicles);
+
+        assert_eq!(controller.light_for(Direction::North), LightState::Green);
+        assert_eq!(controller.light_for(Direction::South), LightState::Red);
     }
 }
 

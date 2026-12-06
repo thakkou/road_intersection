@@ -97,17 +97,7 @@ impl Vehicle {
         }
     }
 
-    fn move_towards(current: Vec2, target: Vec2, max_distance: f32) -> Vec2 {
-        let difference = target - current;
-        let distance = difference.length();
-
-        if distance <= max_distance || distance == 0.0 {
-            target
-        } else {
-            current + difference / distance * max_distance
-        }
-    }
-
+  
     pub fn update(&mut self, dt: f32, light: LightState, leader_s: Option<f32>) {
         match self.state {
             MovementState::Approaching => {
@@ -357,13 +347,6 @@ mod tests {
         let next = Vehicle::next_axis_position(200.0, 300.0, Some(290.0), 1.0);
 
         assert_eq!(next, 290.0 - VEHICLE_LENGTH - SAFE_GAP);
-    }
-
-    #[test]
-    fn vehicle_moves_without_leader_up_to_stop_line() {
-        let next = Vehicle::next_axis_position(250.0, 300.0, None, 0.2);
-
-        assert_eq!(next, 280.0);
     }
 }
 

@@ -53,7 +53,7 @@ cargo run
 cargo test
 ```
 
-The unit tests cover dynamic priority, waiting time, safe-gap movement, busiest-direction selection, empty approaches, and traffic-light exclusivity.
+The unit tests cover the audit's lane-capacity calculation, green extension at capacity, safe-gap vehicle movement, and traffic-light exclusivity checks.
 
 ## Project Structure
 

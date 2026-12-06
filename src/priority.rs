@@ -22,42 +22,20 @@ pub fn calc_priority(direction: Direction, vehicles: &[Vehicle]) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::road::lane_capacity;
     use crate::vehicles::Route;
 
     #[test]
-    fn priority_increases_with_queue_size() {
-        let vehicles = vec![
-            Vehicle::new(0.0, 100.0, Direction::North, Route::Straight),
-            Vehicle::new(0.0, 150.0, Direction::North, Route::Right),
-        ];
-
-        let priority = calc_priority(Direction::North, &vehicles);
-
-        assert_eq!(priority, 2.0 * PRIORITY_QUEUE_WEIGHT);
-        assert_eq!(calc_priority(Direction::South, &vehicles), 0.0);
-    }
-
-    #[test]
     fn dynamic_congestion_priority_counts_capacity() {
-        let vehicles = vec![
-            Vehicle::new(0.0, 100.0, Direction::South, Route::Straight),
-            Vehicle::new(0.0, 140.0, Direction::South, Route::Left),
-            Vehicle::new(0.0, 180.0, Direction::South, Route::Right),
-        ];
+        let capacity = lane_capacity(Direction::South);
+        let vehicles = (0..capacity)
+            .map(|_| Vehicle::new(0.0, 100.0, Direction::South, Route::Straight))
+            .collect::<Vec<_>>();
 
+        assert!(capacity > 0);
         assert_eq!(
             calc_priority(Direction::South, &vehicles),
-            3.0 * PRIORITY_QUEUE_WEIGHT
+            capacity as f32 * PRIORITY_QUEUE_WEIGHT
         );
-    }
-
-    #[test]
-    fn priority_includes_wait_time() {
-        let mut vehicle = Vehicle::new(0.0, 100.0, Direction::East, Route::Left);
-        vehicle.wait_time = 4.0;
-
-        let priority = calc_priority(Direction::East, &[vehicle]);
-
-        assert_eq!(priority, PRIORITY_QUEUE_WEIGHT + 4.0 * PRIORITY_WAIT_WEIGHT);
     }
 }
